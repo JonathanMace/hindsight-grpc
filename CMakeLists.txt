@@ -65,8 +65,8 @@ target_link_libraries(hw_grpc_proto
 
 # Targets greeter_[async_](client|server)
 foreach(_target
-  greeter_async_client greeter_async_client2 greeter_async_server)
-  add_executable(${_target} "src/${_target}.cc")
+  greeter_async_client greeter_async_client2 server)
+  add_executable(${_target} "src/${_target}.cc" "src/request.cc")
   target_link_libraries(${_target}
     hw_grpc_proto
     tracer
