@@ -44,6 +44,9 @@ add_custom_command(
 # Include generated *.pb.h files
 include_directories("${CMAKE_CURRENT_BINARY_DIR}")
 
+# Hindsight include
+include_directories(/usr/local/include/tracer/)
+
 # Source directory
 file (GLOB CPP_FILES src/*.cpp src/*.cc src/*.c) 
 file (GLOB H_FILES src/*.h) 
@@ -66,6 +69,7 @@ foreach(_target
   add_executable(${_target} "src/${_target}.cc")
   target_link_libraries(${_target}
     hw_grpc_proto
+    tracer
     ${_REFLECTION}
     ${_GRPC_GRPCPP}
     ${_PROTOBUF_LIBPROTOBUF})

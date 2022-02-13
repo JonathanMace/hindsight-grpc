@@ -25,6 +25,10 @@
 #include <grpcpp/grpcpp.h>
 #include "helloworld.h"
 
+extern "C" {
+	#include "hindsight.h"
+}
+
 #ifdef BAZEL_BUILD
 #include "examples/protos/helloworld.grpc.pb.h"
 #else
@@ -166,6 +170,7 @@ class ServerImpl final {
 };
 
 int main(int argc, char** argv) {
+  hindsight_init("hello_world");
   ServerImpl server;
   server.Run();
 
