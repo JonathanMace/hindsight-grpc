@@ -18,14 +18,17 @@ extern "C" {
 }
 
 #include "helloworld.grpc.pb.h"
-#include "request.h"
-#include "childclient.h"
 
 using grpc::Server;
 using grpc::ServerAsyncResponseWriter;
 using grpc::ServerBuilder;
 using grpc::ServerCompletionQueue;
 using grpc::ServerContext;
+using grpc::Status;
+using grpc::Channel;
+using grpc::ClientAsyncResponseReader;
+using grpc::ClientContext;
+using grpc::CompletionQueue;
 using grpc::Status;
 using helloworld::Greeter;
 using helloworld::HelloReply;
@@ -34,6 +37,7 @@ using helloworld::HelloRequest;
 namespace hindsightgrpc {
 
 class ServerHandler;
+class ChildClient;
 
 /* A simple async gRPC server that can run multiple threads. */
 class ServerImpl final {
@@ -75,7 +79,7 @@ class ServerImpl final {
   
 };
 
-/* A handler thread of a server */
+/* A handler thread of the server */
 class ServerHandler {
   public:
     ServerHandler(ServerImpl* server, int handlerid, ServerCompletionQueue* cq) : 
@@ -94,6 +98,92 @@ class ServerHandler {
     ServerCompletionQueue* cq_;
 
 };
+
+class Request;
+class ChildCall;
+
+/* A client to another gRPC server */
+class ChildClient {
+  public:
+    ChildClient(std::string address);
+    ~ChildClient();
+
+    ChildCall* Call(Request* parent);
+
+  public:
+    std::string address;
+    std::shared_ptr<Channel> channel;
+    std::unique_ptr<Greeter::Stub> stub;
+};
+
+/* gRPC's completion queue uses void* pointers for any events.
+We'll assume that all of these void* pointers are instances of this
+Callback class.  We'll call the Proceed function */
+class Callback {
+  public:
+    virtual void Proceed() = 0;
+    virtual ~Callback(){};
+};
+
+// A request to this server
+class Request : public Callback {
+  public:
+    Request(ServerHandler* handler, int requestid);
+    ~Request();
+
+    void Proceed();
+    void InvokeChildren(int nchildren);
+    void ChildResponseReceived(ChildCall* call);
+    void Complete();
+
+   public:
+    int id;
+    ServerHandler* handler_;
+    Greeter::AsyncService* service_;
+
+    // gRPC request and response
+    HelloRequest request_;
+    HelloReply reply_;
+
+    // gRPC pieces about the request
+    ServerContext ctx_;
+    ServerAsyncResponseWriter<HelloReply> responder_;
+
+    // Implemented as a state machine similar to the gRPC async example
+    enum CallStatus { CREATE, PROCESS, AWAITCHILDREN, FINISH };
+    CallStatus status_;
+
+    int outstanding_children;
+};
+
+// A call to another RPC server
+class ChildCall : public Callback {
+  public:
+    ChildCall(ChildClient* child, Request* parent);
+    ~ChildCall();
+
+    // Initiates the call
+    void SendCall();
+
+    // The callback invoked by gRPC when a response is received
+    void Proceed();
+
+  private:
+    // Server pieces
+    ChildClient* child_;
+    Request* parent_;
+    
+    // gRPC pieces
+    ClientContext context;
+    std::unique_ptr<ClientAsyncResponseReader<HelloReply>> response_reader;
+
+  public:
+    // gRPC reply
+    Status status;
+    HelloReply reply;
+
+};
+
 
 }
 
