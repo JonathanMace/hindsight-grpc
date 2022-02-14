@@ -110,6 +110,17 @@ void ServerHandler::PrepareNextRequest() {
   new Request(this, request_id_seed++);
 }
 
+// Assumed not to be thread safe
+ChildClient* ServerHandler::GetClient(std::string address) {
+  auto it = clients.find(address);
+  if (it != clients.end()) {
+    return it->second;
+  }
+  ChildClient* client = server_->GetClient(address);
+  clients[address] = client;
+  return client;
+}
+
 
 Request::Request(ServerHandler* handler, int requestid) : handler_(handler), id(requestid), 
     service_(&handler->server_->service_), responder_(&ctx_), status_(CREATE), outstanding_children(0) {
@@ -156,7 +167,7 @@ void Request::InvokeChildren(int nchildren) {
 
 
   for (int i = 0; i < nchildren; i++) {
-    ChildClient* client = handler_->server_->GetClient("127.0.0.1:50051");
+    ChildClient* client = handler_->GetClient("127.0.0.1:50051");
     outstanding_children++;
     client->Call(this);
   }
@@ -168,6 +179,7 @@ void Request::ChildResponseReceived(ChildCall* call) {
   } else {
     std::cout << "RPC failed" << std::endl;
   }
+  delete call;
 }
 
 void Request::Complete() {

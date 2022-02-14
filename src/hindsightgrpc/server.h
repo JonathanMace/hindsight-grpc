@@ -83,14 +83,16 @@ class ServerImpl final {
 class ServerHandler {
   public:
     ServerHandler(ServerImpl* server, int handlerid, ServerCompletionQueue* cq) : 
-      server_(server), handlerid_(handlerid), cq_(cq), request_id_seed(0) {}
+      server_(server), handlerid_(handlerid), cq_(cq), request_id_seed(0), clients() {}
     ~ServerHandler() {}
 
     void Run();
     void PrepareNextRequest();
+    ChildClient* GetClient(std::string address);
 
   private:
     int request_id_seed;
+    std::map<std::string, ChildClient*> clients;
   
   public:
     ServerImpl* server_;
