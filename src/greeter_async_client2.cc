@@ -20,6 +20,8 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include <atomic>
+#include <chrono>
 
 #include <grpc/support/log.h>
 #include <grpcpp/grpcpp.h>
@@ -41,14 +43,18 @@ using helloworld::HelloRequest;
 
 class GreeterClient {
  public:
+  uint64_t trace_id_seed = 1000;
+  std::atomic_uint64_t count;
   explicit GreeterClient(std::shared_ptr<Channel> channel)
-      : stub_(Greeter::NewStub(channel)) {}
+      : stub_(Greeter::NewStub(channel)), count(0) {}
 
   // Assembles the client's payload and sends it to the server.
   void SayHello(const std::string& user) {
     // Data we are sending to the server.
     HelloRequest request;
     request.set_name(user);
+    uint64_t trace_id = trace_id_seed++;
+    request.mutable_hindsight()->set_trace_id(trace_id);
 
     // Call object to store rpc data
     AsyncClientCall* call = new AsyncClientCall;
@@ -85,15 +91,45 @@ class GreeterClient {
       // corresponds solely to the request for updates introduced by Finish().
       GPR_ASSERT(ok);
 
-      if (call->status.ok())
-        std::cout << "Greeter received: " << call->reply.message() << std::endl;
-      else
-        std::cout << "RPC failed" << std::endl;
+      count++;
+
+      // if (call->status.ok())
+      //   std::cout << "Greeter received: " << call->reply.message() << std::endl;
+      // else
+      //   std::cout << "RPC failed" << std::endl;
+
+      // Submit next call
+      std::string user("blah blah blah blah blah blah blah blah blah blah blah blah blah blah blah ");
+      SayHello(user);  // The actual RPC call!
+
 
       // Once we're complete, deallocate the call object.
       delete call;
     }
   }
+
+
+
+    uint64_t now() {
+      return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+    }
+
+    void printthread() {
+      uint64_t next_print = now() + 1000;
+      while (true) {
+        while (now() < next_print) {
+          usleep(100000);
+        }
+        uint64_t current_time = now();
+        uint64_t duration = current_time - next_print;
+        next_print = current_time + 1000;
+
+        uint64_t current_count = count;
+        count -= current_count;
+        std::cout << current_count << std::endl;
+      }
+
+    }
 
  private:
   // struct for keeping state and data information
@@ -131,13 +167,17 @@ int main(int argc, char** argv) {
   // Spawn reader thread that loops indefinitely
   std::thread thread_ = std::thread(&GreeterClient::AsyncCompleteRpc, &greeter);
 
+  // 100 outstanding calls
   for (int i = 0; i < 100; i++) {
-    std::string user("world " + std::to_string(i));
+    std::string user("world world world world world world world world world world " + std::to_string(i));
     greeter.SayHello(user);  // The actual RPC call!
   }
 
+  std::thread printer = std::thread(&GreeterClient::printthread, &greeter);
+
   std::cout << "Press control-c to quit" << std::endl << std::endl;
   thread_.join();  // blocks forever
+  printer.join();
 
   return 0;
 }

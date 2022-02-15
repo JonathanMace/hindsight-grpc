@@ -31,6 +31,13 @@ using helloworld::Greeter;
 using helloworld::HelloReply;
 using helloworld::HelloRequest;
 
+// Use to enable or disable hindsight
+#define HINDSIGHT(x) {x}
+// #define HINDSIGHT(x) {}
+
+#define HINDSIGHT_LOG(x) {}
+// #define HINDSIGHT_LOG(x) HINDSIGHT(hindsight_log(x);)
+
 namespace hindsightgrpc {
 
 ServerImpl::ServerImpl() : alive(true), clients() {}
@@ -39,7 +46,15 @@ ServerImpl::~ServerImpl() {
   Shutdown();
 }
 
+void hindsight_log(std::string message) {
+  hindsight_tracepoint((char*) message.c_str(), message.length()+1);
+}
+
 void ServerImpl::Run(int nhandlers) {
+  HINDSIGHT(
+    hindsight_init("hello_world");
+  )
+
   std::string server_address("0.0.0.0:50051");
 
   // Build the gRPC server
@@ -132,38 +147,75 @@ Request::~Request(){}
 
 void Request::Proceed() {
   if (status_ == CREATE) {
-    std::cout << "create " << id << std::endl;
     status_ = PROCESS;
     service_->RequestSayHello(&ctx_, &request_, &responder_, handler_->cq_, handler_->cq_, this);
 
   } else if (status_ == PROCESS) {
-    std::cout << "process " << id << std::endl;
+    /* This is the point where an RPC request has just been received */
+    HINDSIGHT( // The HINDSIGHT macro can be done better than this
+      if (request_.has_hindsight()) {
+        auto hindsight_context = request_.hindsight();
+
+        // First set the trace ID
+        hindsight_begin(hindsight_context.trace_id());
+
+        // Then add the provided breadcrumbs
+        for (int i = 0; i < hindsight_context.breadcrumb_size(); i++) {
+          std::string breadcrumb = hindsight_context.breadcrumb(i);
+          hindsight_breadcrumb(breadcrumb.c_str());
+        }
+      } else {
+        std::cout << "no hindsight!" << std::endl;
+        hindsight_end();
+      }
+
+      HINDSIGHT_LOG("Received new request");
+    )
+
     handler_->PrepareNextRequest();
 
     // Make some number of child calls
-    if (rand() % 2 == 0) {
+    if (rand() % 2 == 5) {
+
+      HINDSIGHT_LOG("making child calls");
+
       // make child responses
       InvokeChildren(1);
+
     } else {
-      std::cout << "Not invoking children" << std::endl;
+      HINDSIGHT_LOG("not making child calls");
       Complete();
     }
 
+    // Request still in progress, save its trace state
+    HINDSIGHT(
+      tracestate = hindsight_detach();
+    )
   } else if (status_ == FINISH) {
-    std::cout << "finish " << id << std::endl;
+    HINDSIGHT(
+      hindsight_attach(&tracestate);
+    )
+
+    HINDSIGHT_LOG("Rpc response send complete");
+
     GPR_ASSERT(status_ == FINISH);
+
+
+    HINDSIGHT_LOG("Request complete");
+    HINDSIGHT(
+      hindsight_end();
+    )
+
     // Once in the FINISH state, deallocate ourselves (CallData).
     delete this;
 
   } else {
-    std::cout << "UHOH" << std::endl;
+    std::cout << "Unexpected transition" << std::endl;
   }
 }
 
 void Request::InvokeChildren(int nchildren) {
   status_ = AWAITCHILDREN;
-
-  std::cout << "Invoking " << nchildren << " children" << std::endl;
 
 
   for (int i = 0; i < nchildren; i++) {
@@ -171,27 +223,56 @@ void Request::InvokeChildren(int nchildren) {
     outstanding_children++;
     client->Call(this);
   }
+
+  HINDSIGHT_LOG("Awaiting child responses");
 }
 
 void Request::ChildResponseReceived(ChildCall* call) {
+  HINDSIGHT(
+    hindsight_attach(&tracestate);
+  )
+
+  HINDSIGHT_LOG("Child response received");
+  
   if (call->status.ok()) {
-    std::cout << "Greeter received: " << call->reply.message() << std::endl;
+    HINDSIGHT_LOG("Received");
+    HINDSIGHT_LOG(call->reply.message());
   } else {
-    std::cout << "RPC failed" << std::endl;
+    HINDSIGHT_LOG("RPC failed");
   }
   delete call;
+
+  outstanding_children--;
+  if (outstanding_children == 0) {
+    Complete();
+  } else {
+    HINDSIGHT_LOG("Awaiting remaining child responses");
+  }
+
+  HINDSIGHT(
+    tracestate = hindsight_detach();
+  )
 }
 
 void Request::Complete() {
+  HINDSIGHT_LOG("Constructing rpc response");
+
   // The actual processing.
   std::string prefix("Hello ");
   reply_.set_message(prefix + request_.name());
+
+  HINDSIGHT(
+    reply_.mutable_hindsight()->set_trace_id(hindsight_get_traceid());
+    reply_.mutable_hindsight()->add_breadcrumb(std::string(hindsight_get_local_address()));
+  )
 
   // And we are done! Let the gRPC runtime know we've finished, using the
   // memory address of this instance as the uniquely identifying tag for
   // the event.
   status_ = FINISH;
   responder_.Finish(reply_, Status::OK, this);
+
+  HINDSIGHT_LOG("Sending rpc response");
 }
 
 ChildClient::ChildClient(std::string address) : address(address), 
@@ -211,11 +292,15 @@ ChildCall::ChildCall(ChildClient* child, Request* parent) : child_(child), paren
 ChildCall::~ChildCall(){}
 
 void ChildCall::SendCall() {
-  std::cout << "create child call " << std::endl;
+  HINDSIGHT_LOG("Sending child rpc call");
 
   // Create the RPC request
   HelloRequest request;
-  request.set_name("BLAH");
+  request.set_name("a_recursive_childcall");
+  HINDSIGHT(
+    request.mutable_hindsight()->set_trace_id(hindsight_get_traceid());
+    request.mutable_hindsight()->add_breadcrumb(std::string(hindsight_get_local_address()));
+  )
 
   // Start the call using the parent request's completion queue
   response_reader = child_->stub->PrepareAsyncSayHello(&context, request, parent_->handler_->cq_);

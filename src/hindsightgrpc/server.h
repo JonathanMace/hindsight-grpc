@@ -156,6 +156,9 @@ class Request : public Callback {
     CallStatus status_;
 
     int outstanding_children;
+  
+  private:
+    TraceState tracestate; // Intermediate hindsight trace state
 };
 
 // A call to another RPC server

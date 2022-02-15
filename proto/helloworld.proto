@@ -27,12 +27,19 @@ service Greeter {
   rpc SayHello (HelloRequest) returns (HelloReply) {}
 }
 
+message HindsightContext {
+  fixed64 trace_id = 1;
+  repeated string breadcrumb = 2;
+}
+
 // The request message containing the user's name.
 message HelloRequest {
   string name = 1;
+  HindsightContext hindsight = 2;
 }
 
 // The response message containing the greetings
 message HelloReply {
   string message = 1;
+  HindsightContext hindsight = 2;
 }
