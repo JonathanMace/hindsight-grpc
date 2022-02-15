@@ -35,8 +35,8 @@ using helloworld::HelloRequest;
 #define HINDSIGHT(x) {x}
 // #define HINDSIGHT(x) {}
 
-#define HINDSIGHT_LOG(x) {}
-// #define HINDSIGHT_LOG(x) HINDSIGHT(hindsight_log(x);)
+// #define HINDSIGHT_LOG(x) {}
+#define HINDSIGHT_LOG(x) HINDSIGHT(hindsight_log(x);)
 
 namespace hindsightgrpc {
 
