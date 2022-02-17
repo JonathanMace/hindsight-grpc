@@ -1,6 +1,8 @@
 # hindsight-grpc
 
-### Pre-requisites
+## Pre-requisites
+
+### gRPC
 
 Install gRPC, following the gRPC c++ quickstart instructions [here](https://grpc.io/docs/languages/cpp/quickstart/).
 
@@ -13,7 +15,13 @@ During gRPC installation, you should follow the instructions for installing gRPC
 
 ***Note:*** when I followed the default instructions on an MPI machine, everything worked *except* for installing zlib, which for some reason was ignoring the local directory installation flag.  If you encounter this problem it can be rectified by adding `-DgRPC_ZLIB_PROVIDER=package` to your cmake command, before building and installing.
 
-### Building this project
+### Hindsight
+
+Follow the instructions to build and install Hindsight https://github.com/SimBioSysLab/hindsight
+
+Unlike gRPC, Hindsight must be installed system-wide using sudo.
+
+## Building this project
 
 ```
 mkdir build
@@ -24,7 +32,7 @@ make
 
 This should produce some binaries in the `build` directory
 
-### Running
+## Running
 
 After building:
 
