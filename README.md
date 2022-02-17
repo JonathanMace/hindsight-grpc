@@ -23,3 +23,37 @@ make
 ```
 
 This should produce some binaries in the `build` directory
+
+### Running
+
+After building:
+
+```
+./server
+```
+This will run the server
+
+To run a client,
+
+```
+./greeter_async_client2
+```
+
+The client continuously submits requests and prints its throughput to the command line once per second.
+
+
+### Making changes
+
+Currently the RPC server does some calculations for each RPC request:
+
+[src/hindsightgrpc/server.cc#L183-190](https://gitlab.mpi-sws.org/cld/tracing/hindsight-grpc/-/blob/main/src/hindsightgrpc/server.cc#L183-190)
+
+```
+float* values = new float[10000];
+float x = 5.0;
+for (int i = 0; i < 100000; i++) {
+  values[i * 9999 % 10000] = (x *= 1.156);
+}
+```
+
+This is just an arbitrary computation.  Remove it to make RPCs really fast.
