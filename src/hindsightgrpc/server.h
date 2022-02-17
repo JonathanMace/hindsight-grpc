@@ -88,7 +88,7 @@ class ServerHandler {
  public:
   ServerHandler(ServerImpl* server, int handlerid, ServerCompletionQueue* cq) :
     server_(server), handlerid_(handlerid), cq_(cq), request_id_seed(0),
-    clients() {}
+    clients(), local_address(hindsight_get_local_address()) {}
   ~ServerHandler() {}
 
   void Run();
@@ -102,6 +102,7 @@ class ServerHandler {
  public:
   ServerImpl* server_;
   int handlerid_;
+  std::string local_address;
   ServerCompletionQueue* cq_;
 };
 
