@@ -32,8 +32,10 @@ using helloworld::HelloReply;
 using helloworld::HelloRequest;
 
 // Use to enable or disable hindsight
-#define HINDSIGHT(x) {x}
-// #define HINDSIGHT(x) {}
+bool hindsight_enabled = true;
+// #define HINDSIGHT(x) {x}
+// #define HINDSIGHT(x) if{}
+#define HINDSIGHT(x) {if(hindsight_enabled){x}}
 
 // #define HINDSIGHT_LOG(x) {}
 #define HINDSIGHT_LOG(x) HINDSIGHT(hindsight_log(x);)
@@ -171,6 +173,15 @@ void Request::Proceed() {
 
       HINDSIGHT_LOG("Received new request");
     )
+
+    float* values = new float[10000];
+    
+    float x = 5.0;
+    for (int i = 0; i < 100000; i++) {
+      values[i * 9999 % 10000] = (x *= 1.156);
+    }
+
+    delete values;
 
     handler_->PrepareNextRequest();
 
