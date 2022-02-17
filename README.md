@@ -42,7 +42,7 @@ To run a client,
 The client continuously submits requests and prints its throughput to the command line once per second.
 
 
-### Making changes
+### Adjusting work per request
 
 Currently the RPC server does some calculations for each RPC request:
 
@@ -57,3 +57,14 @@ for (int i = 0; i < 100000; i++) {
 ```
 
 This is just an arbitrary computation.  Remove it to make RPCs really fast.
+
+### Enabling/disabling Hindsight
+
+Currently this is a line of code to turn hindsight on or off
+
+[src/hindsightgrpc/server.cc#L39](https://gitlab.mpi-sws.org/cld/tracing/hindsight-grpc/-/blob/main/src/hindsightgrpc/server.cc#L39)
+```
+bool hindsight_enabled = true;
+```
+
+TODO: make this a compiler flag or just produce two binaries, one with and one without hindsight.
