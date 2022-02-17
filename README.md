@@ -68,3 +68,11 @@ bool hindsight_enabled = true;
 ```
 
 TODO: make this a compiler flag or just produce two binaries, one with and one without hindsight.
+
+
+### Making child calls
+
+We have currently implemented the ability to make child calls to other RPC servers, but this is not currently utilized.  Some placeholder code exists where this could be updated:
+
+[src/hindsightgrpc/server.cc#L195-209](https://gitlab.mpi-sws.org/cld/tracing/hindsight-grpc/-/blob/main/src/hindsightgrpc/server.cc#L195-209)
+In the above location (which is currently disabled because the if condition always evaluates to false), it would invoke some children.  This will change in future when the server is more configurable (e.g. using the Alibaba trace statistics).
