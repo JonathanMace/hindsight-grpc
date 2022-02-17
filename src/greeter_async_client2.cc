@@ -41,12 +41,13 @@ using helloworld::Greeter;
 using helloworld::HelloReply;
 using helloworld::HelloRequest;
 
+std::atomic_uint64_t count;
+
 class GreeterClient {
  public:
   uint64_t trace_id_seed = 1000;
-  std::atomic_uint64_t count;
   explicit GreeterClient(std::shared_ptr<Channel> channel)
-      : stub_(Greeter::NewStub(channel)), count(0) {}
+      : stub_(Greeter::NewStub(channel)) {}
 
   // Assembles the client's payload and sends it to the server.
   void SayHello(const std::string& user) {
@@ -110,26 +111,6 @@ class GreeterClient {
 
 
 
-    uint64_t now() {
-      return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-    }
-
-    void printthread() {
-      uint64_t next_print = now() + 1000;
-      while (true) {
-        while (now() < next_print) {
-          usleep(100000);
-        }
-        uint64_t current_time = now();
-        uint64_t duration = current_time - next_print;
-        next_print = current_time + 1000;
-
-        uint64_t current_count = count;
-        count -= current_count;
-        std::cout << current_count << std::endl;
-      }
-
-    }
 
  private:
   // struct for keeping state and data information
@@ -156,27 +137,57 @@ class GreeterClient {
   CompletionQueue cq_;
 };
 
+uint64_t now() {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+}
+
+void printthread() {
+  uint64_t next_print = now() + 1000;
+  while (true) {
+    while (now() < next_print) {
+      usleep(100000);
+    }
+    uint64_t current_time = now();
+    uint64_t duration = current_time - next_print;
+    next_print = current_time + 1000;
+
+    uint64_t current_count = count;
+    count -= current_count;
+    std::cout << current_count << std::endl;
+  }
+
+}
+
 int main(int argc, char** argv) {
+  count = 0;
   // Instantiate the client. It requires a channel, out of which the actual RPCs
   // are created. This channel models a connection to an endpoint (in this case,
   // localhost at port 50051). We indicate that the channel isn't authenticated
   // (use of InsecureChannelCredentials()).
-  GreeterClient greeter(grpc::CreateChannel(
-      "localhost:50051", grpc::InsecureChannelCredentials()));
 
-  // Spawn reader thread that loops indefinitely
-  std::thread thread_ = std::thread(&GreeterClient::AsyncCompleteRpc, &greeter);
+  std::vector<std::thread> threads;
 
-  // 100 outstanding calls
-  for (int i = 0; i < 100; i++) {
-    std::string user("world world world world world world world world world world " + std::to_string(i));
-    greeter.SayHello(user);  // The actual RPC call!
+  for (int i = 0; i < 10; i++) {
+    GreeterClient* greeter = new GreeterClient(grpc::CreateChannel(
+        "localhost:50051", grpc::InsecureChannelCredentials()));
+
+    // Spawn reader thread that loops indefinitely
+    threads.push_back(std::thread(&GreeterClient::AsyncCompleteRpc, greeter));
+
+    for (int j = 0; j < 10; j++) {
+      std::string user("world world world world world world world world world world " + std::to_string(i));
+      greeter->SayHello(user);  // The actual RPC call!
+    }
+
   }
 
-  std::thread printer = std::thread(&GreeterClient::printthread, &greeter);
+  std::thread printer = std::thread(&printthread);
+
 
   std::cout << "Press control-c to quit" << std::endl << std::endl;
-  thread_.join();  // blocks forever
+  for (int i = 0; i < threads.size(); i++) {
+    threads[i].join();
+  }
   printer.join();
 
   return 0;
