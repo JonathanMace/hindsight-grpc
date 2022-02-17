@@ -1,5 +1,12 @@
-#ifndef _HINDSIGHT_GRPC_SERVER_H_
-#define _HINDSIGHT_GRPC_SERVER_H_
+/*
+ * Copyright 2022 Max Planck Institute for Software Systems *
+ */
+
+#ifndef SRC_HINDSIGHTGRPC_SERVER_H_
+#define SRC_HINDSIGHTGRPC_SERVER_H_
+
+#include <grpc/support/log.h>
+#include <grpcpp/grpcpp.h>
 
 #include <iostream>
 #include <memory>
@@ -10,12 +17,12 @@
 #include <mutex>
 #include <map>
 
-#include <grpc/support/log.h>
-#include <grpcpp/grpcpp.h>
 
 extern "C" {
-	#include "hindsight.h"
+  #include "hindsight.h"
 }
+
+
 
 #include "helloworld.grpc.pb.h"
 
@@ -48,7 +55,7 @@ class ServerImpl final {
   /* Runs the specified number of handler threads */
   void Run(int nthreads);
 
-  /* Initiates shutdown of the RPC server, waiting for all handlers to complete */
+  /* Initiates shutdown of the RPC server and awaits handlers */
   void Shutdown();
 
   /* Waits for all handlers to complete */
@@ -58,12 +65,10 @@ class ServerImpl final {
   ChildClient* GetClient(std::string address);
 
  public:
-
   Greeter::AsyncService service_;
   std::atomic_bool alive;
 
  private:
-
   // Clients to other RPC servers
   std::mutex clients_mutex;
   std::map<std::string, ChildClient*> clients;
@@ -76,29 +81,28 @@ class ServerImpl final {
   // gRPC bits
   std::vector<std::unique_ptr<ServerCompletionQueue>> cqs;
   std::unique_ptr<Server> server_;
-  
 };
 
 /* A handler thread of the server */
 class ServerHandler {
-  public:
-    ServerHandler(ServerImpl* server, int handlerid, ServerCompletionQueue* cq) : 
-      server_(server), handlerid_(handlerid), cq_(cq), request_id_seed(0), clients() {}
-    ~ServerHandler() {}
+ public:
+  ServerHandler(ServerImpl* server, int handlerid, ServerCompletionQueue* cq) :
+    server_(server), handlerid_(handlerid), cq_(cq), request_id_seed(0),
+    clients() {}
+  ~ServerHandler() {}
 
-    void Run();
-    void PrepareNextRequest();
-    ChildClient* GetClient(std::string address);
+  void Run();
+  void PrepareNextRequest();
+  ChildClient* GetClient(std::string address);
 
-  private:
-    int request_id_seed;
-    std::map<std::string, ChildClient*> clients;
-  
-  public:
-    ServerImpl* server_;
-    int handlerid_;
-    ServerCompletionQueue* cq_;
+ private:
+  int request_id_seed;
+  std::map<std::string, ChildClient*> clients;
 
+ public:
+  ServerImpl* server_;
+  int handlerid_;
+  ServerCompletionQueue* cq_;
 };
 
 class Request;
@@ -106,90 +110,89 @@ class ChildCall;
 
 /* A client to another gRPC server */
 class ChildClient {
-  public:
-    ChildClient(std::string address);
-    ~ChildClient();
+ public:
+  explicit ChildClient(std::string address);
+  ~ChildClient();
 
-    ChildCall* Call(Request* parent);
+  ChildCall* Call(Request* parent);
 
-  public:
-    std::string address;
-    std::shared_ptr<Channel> channel;
-    std::unique_ptr<Greeter::Stub> stub;
+ public:
+  std::string address;
+  std::shared_ptr<Channel> channel;
+  std::unique_ptr<Greeter::Stub> stub;
 };
 
 /* gRPC's completion queue uses void* pointers for any events.
 We'll assume that all of these void* pointers are instances of this
 Callback class.  We'll call the Proceed function */
 class Callback {
-  public:
-    virtual void Proceed() = 0;
-    virtual ~Callback(){};
+ public:
+  virtual void Proceed() = 0;
+  virtual ~Callback(){}
 };
 
 // A request to this server
 class Request : public Callback {
-  public:
-    Request(ServerHandler* handler, int requestid);
-    ~Request();
+ public:
+  Request(ServerHandler* handler, int requestid);
+  ~Request();
 
-    void Proceed();
-    void InvokeChildren(int nchildren);
-    void ChildResponseReceived(ChildCall* call);
-    void Complete();
+  void Proceed();
+  void InvokeChildren(int nchildren);
+  void ChildResponseReceived(ChildCall* call);
+  void Complete();
 
-   public:
-    int id;
-    ServerHandler* handler_;
-    Greeter::AsyncService* service_;
+ public:
+  int id;
+  ServerHandler* handler_;
+  Greeter::AsyncService* service_;
 
-    // gRPC request and response
-    HelloRequest request_;
-    HelloReply reply_;
+  // gRPC request and response
+  HelloRequest request_;
+  HelloReply reply_;
 
-    // gRPC pieces about the request
-    ServerContext ctx_;
-    ServerAsyncResponseWriter<HelloReply> responder_;
+  // gRPC pieces about the request
+  ServerContext ctx_;
+  ServerAsyncResponseWriter<HelloReply> responder_;
 
-    // Implemented as a state machine similar to the gRPC async example
-    enum CallStatus { CREATE, PROCESS, AWAITCHILDREN, FINISH };
-    CallStatus status_;
+  // Implemented as a state machine similar to the gRPC async example
+  enum CallStatus { CREATE, PROCESS, AWAITCHILDREN, FINISH };
+  CallStatus status_;
 
-    int outstanding_children;
-  
-  private:
-    TraceState tracestate; // Intermediate hindsight trace state
+  int outstanding_children;
+
+ private:
+  TraceState tracestate;  // Intermediate hindsight trace state
 };
 
 // A call to another RPC server
 class ChildCall : public Callback {
-  public:
-    ChildCall(ChildClient* child, Request* parent);
-    ~ChildCall();
+ public:
+  ChildCall(ChildClient* child, Request* parent);
+  ~ChildCall();
 
-    // Initiates the call
-    void SendCall();
+  // Initiates the call
+  void SendCall();
 
-    // The callback invoked by gRPC when a response is received
-    void Proceed();
+  // The callback invoked by gRPC when a response is received
+  void Proceed();
 
-  private:
-    // Server pieces
-    ChildClient* child_;
-    Request* parent_;
-    
-    // gRPC pieces
-    ClientContext context;
-    std::unique_ptr<ClientAsyncResponseReader<HelloReply>> response_reader;
+ private:
+  // Server pieces
+  ChildClient* child_;
+  Request* parent_;
 
-  public:
-    // gRPC reply
-    Status status;
-    HelloReply reply;
+  // gRPC pieces
+  ClientContext context;
+  std::unique_ptr<ClientAsyncResponseReader<HelloReply>> response_reader;
 
+ public:
+  // gRPC reply
+  Status status;
+  HelloReply reply;
 };
 
 
-}
+}  // namespace hindsightgrpc
 
-#endif // _HINDSIGHT_GRPC_SERVER_H_
+#endif  // SRC_HINDSIGHTGRPC_SERVER_H_
