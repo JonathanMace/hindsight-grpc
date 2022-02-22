@@ -46,6 +46,8 @@ namespace hindsightgrpc {
 class ServerHandler;
 class ChildClient;
 
+void set_hindsight_status(bool is_enabled);
+
 /* A simple async gRPC server that can run multiple threads. */
 class ServerImpl final {
  public:

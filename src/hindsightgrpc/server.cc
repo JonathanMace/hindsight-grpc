@@ -46,6 +46,10 @@ bool hindsight_enabled = true;
 
 namespace hindsightgrpc {
 
+void set_hindsight_status(bool is_enabled) {
+  hindsight_enabled = is_enabled;
+}
+
 ServerImpl::ServerImpl() : alive(true), clients() {}
 
 ServerImpl::~ServerImpl() {
