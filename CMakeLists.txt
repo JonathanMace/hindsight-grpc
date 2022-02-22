@@ -22,6 +22,9 @@ message(STATUS "Using gRPC ${gRPC_VERSION}")
 set(_GRPC_GRPCPP gRPC::grpc++)
 set(_GRPC_CPP_PLUGIN_EXECUTABLE $<TARGET_FILE:gRPC::grpc_cpp_plugin>)
 
+# Find nlohmann_json::nlohmann_json
+find_package(nlohmann_json 3.2.0 REQUIRED)
+
 # Proto file
 get_filename_component(hw_proto "proto/helloworld.proto" ABSOLUTE)
 get_filename_component(hw_proto_path "${hw_proto}" PATH)
@@ -61,7 +64,8 @@ add_library(hw_grpc_proto
 target_link_libraries(hw_grpc_proto
   ${_REFLECTION}
   ${_GRPC_GRPCPP}
-  ${_PROTOBUF_LIBPROTOBUF})
+  ${_PROTOBUF_LIBPROTOBUF}
+  nlohmann_json::nlohmann_json)
 
 # Targets greeter_[async_](client|server)
 foreach(_target
