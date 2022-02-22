@@ -17,7 +17,7 @@ During gRPC installation, you should follow the instructions for installing gRPC
 
 ### Hindsight
 
-Follow the instructions to build and install Hindsight https://github.com/SimBioSysLab/hindsight
+Follow the instructions to build and install Hindsight https://gitlab.mpi-sws.org/cld/tracing/hindsight
 
 Unlike gRPC, Hindsight must be installed system-wide using sudo.
 
