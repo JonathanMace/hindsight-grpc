@@ -60,7 +60,32 @@ json parse_config(std::string filename) {
   return j;
 }
 
-ServerImpl::ServerImpl() : alive(true), clients() {}
+ServiceConfig get_service_config(json global_config, std::string service_name) {
+  std::vector<API> apis;
+  bool found = false;
+  for (auto it : global_config["services"]) {
+    if (it["name"] == service_name) {
+      for (auto ait : it["apis"]) {
+        std::vector<Outcall> children;
+        for (auto chit : ait["children"]) {
+          Outcall child = Outcall(chit["service"], chit["api"], chit["probability"]);
+          children.push_back(child);
+        }
+        API api = API(ait["name"], ait["exec"], children);
+        apis.push_back(api);
+      }
+      // We have found the service!
+      found = true;
+      break;
+    }
+  }
+  if (!found) {
+    service_name = "";
+  }
+  return ServiceConfig(service_name, apis);
+}
+
+ServerImpl::ServerImpl(ServiceConfig config) : alive(true), clients(), config(config) {}
 
 ServerImpl::~ServerImpl() {
   Shutdown();
@@ -86,6 +111,7 @@ void ServerImpl::Run(int nhandlers) {
   }
   server_ = builder.BuildAndStart();
   std::cout << "Server listening on " << server_address << std::endl;
+  std::cout << "Server config " << config << std::endl;
 
   std::string local_address = "";
   HINDSIGHT(
@@ -95,7 +121,7 @@ void ServerImpl::Run(int nhandlers) {
 
   // Start the handler threads
   for (int i = 0; i < nhandlers; i++) {
-    ServerHandler* handler = new ServerHandler(this, i, cqs[i].get(), local_address);
+    ServerHandler* handler = new ServerHandler(this, i, cqs[i].get(), local_address, config);
     handlers.push_back(handler);
     threads.push_back(std::thread(&ServerHandler::Run, handler));
   }

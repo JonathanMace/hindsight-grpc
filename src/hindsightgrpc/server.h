@@ -47,12 +47,66 @@ class ServerHandler;
 class ChildClient;
 
 void set_hindsight_status(bool is_enabled);
+
+/* A potential outgoing call to an api in a different service*/
+class Outcall {
+  public:
+    Outcall(std::string service_name, std::string api_name, double probability) : service_name(service_name), api_name(api_name), probability(probability) {}
+    friend std::ostream& operator<<(std::ostream& os, const Outcall& outcall) {
+      os << outcall.service_name << "," << outcall.api_name << "," << outcall.probability;
+      return os;
+    }
+  private:
+    std::string service_name;
+    std::string api_name;
+    double probability;
+};
+
+/* An API provided by the service */
+class API {
+  public:
+    API(std::string name, int exec, std::vector<Outcall> children) : name(name), exec(exec), children(children) {}
+    friend std::ostream& operator<<(std::ostream& os, const API& api) {
+      os << api.name << ": " << api.exec << "\n";
+      for (auto child : api.children) {
+        os << "\t\t" << child << "\n";
+      }
+      return os;  
+    }
+ 
+  private:
+    std::string name;
+    int exec;
+    std::vector<Outcall> children; 
+};
+
+/* A service config*/
+class ServiceConfig {
+  public:
+    ServiceConfig(std::string name, std::vector<API> apis) : name(name), apis(apis) {}
+
+    friend std::ostream& operator<<(std::ostream& os, const ServiceConfig& config) {
+      os << config.name << "\n";
+      for (auto api : config.apis) {
+        os << "\t" << api << "\n";
+      }
+      return os;
+    }
+
+    std::string Name() {return name;}
+
+  private:
+    std::string name;
+    std::vector<API> apis;
+};
+
 json parse_config(std::string fname);
+ServiceConfig get_service_config(json global_config, std::string service_name);
 
 /* A simple async gRPC server that can run multiple threads. */
 class ServerImpl final {
  public:
-  ServerImpl();
+  ServerImpl(ServiceConfig config);
   ~ServerImpl();
 
   /* Runs the specified number of handler threads */
@@ -84,14 +138,15 @@ class ServerImpl final {
   // gRPC bits
   std::vector<std::unique_ptr<ServerCompletionQueue>> cqs;
   std::unique_ptr<Server> server_;
+  ServiceConfig config;
 };
 
 /* A handler thread of the server */
 class ServerHandler {
  public:
-  ServerHandler(ServerImpl* server, int handlerid, ServerCompletionQueue* cq, std::string local_address) :
+  ServerHandler(ServerImpl* server, int handlerid, ServerCompletionQueue* cq, std::string local_address, ServiceConfig config) :
     server_(server), handlerid_(handlerid), cq_(cq), request_id_seed(0),
-    clients(), local_address(local_address) {}
+    clients(), local_address(local_address), config(config) {}
   ~ServerHandler() {}
 
   void Run();
@@ -101,6 +156,7 @@ class ServerHandler {
  private:
   int request_id_seed;
   std::map<std::string, ChildClient*> clients;
+  ServiceConfig config;
 
  public:
   ServerImpl* server_;

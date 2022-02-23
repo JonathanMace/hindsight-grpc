@@ -45,10 +45,15 @@ int main(int argc, char** argv) {
   }
   std::cout << "Loading Config from " << path << "\n";
   json config = hindsightgrpc::parse_config(path);
+  hindsightgrpc::ServiceConfig service_config = hindsightgrpc::get_service_config(config, service_name);
+  if (service_config.Name() == "") {
+    std::cerr << "Unable to find service name " << service_name << " in the config file " << std::endl;
+    return 1; 
+  }
   hindsightgrpc::set_hindsight_status(enable_hindsight);
   std::string status = (enable_hindsight) ? "Enabled" : "Disabled";
   std::cout << "Hindsight is " << status << "\n";
-  hindsightgrpc::ServerImpl server;
+  hindsightgrpc::ServerImpl server(service_config);
   server.Run(1);
   server.Join();
 
