@@ -48,6 +48,16 @@ class ChildClient;
 
 void set_hindsight_status(bool is_enabled);
 
+struct AddressInfo {
+  public:
+    AddressInfo(std::string name, std::string port, std::string deploy_addr, std::string hostname) : hostname(hostname), name(name), deploy_addr(deploy_addr), port(port) {}
+    AddressInfo() {}
+    std::string hostname;
+    std::string port;
+    std::string deploy_addr;
+    std::string name;
+};
+
 /* A potential outgoing call to an api in a different service*/
 class Outcall {
   public:
@@ -102,11 +112,12 @@ class ServiceConfig {
 
 json parse_config(std::string fname);
 ServiceConfig get_service_config(json global_config, std::string service_name);
+std::map<std::string, AddressInfo> get_address_map(json global_config);
 
 /* A simple async gRPC server that can run multiple threads. */
 class ServerImpl final {
  public:
-  ServerImpl(ServiceConfig config);
+  ServerImpl(ServiceConfig config, std::map<std::string, AddressInfo> addresses);
   ~ServerImpl();
 
   /* Runs the specified number of handler threads */
@@ -130,6 +141,7 @@ class ServerImpl final {
   std::mutex clients_mutex;
   std::map<std::string, ChildClient*> clients;
 
+  std::map<std::string, AddressInfo> addresses;
 
   // Server multi-threading
   std::vector<std::thread> threads;

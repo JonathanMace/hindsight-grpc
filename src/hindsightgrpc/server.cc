@@ -85,7 +85,17 @@ ServiceConfig get_service_config(json global_config, std::string service_name) {
   return ServiceConfig(service_name, apis);
 }
 
-ServerImpl::ServerImpl(ServiceConfig config) : alive(true), clients(), config(config) {}
+std::map<std::string, AddressInfo> get_address_map(json global_config) {
+  std::map<std::string, AddressInfo> addresses;
+
+  for (auto it : global_config["addresses"]) {
+    addresses[it["name"]] = AddressInfo(it["name"], it["port"], it["deploy_addr"], it["hostname"]);
+  }
+
+  return addresses;
+}
+
+ServerImpl::ServerImpl(ServiceConfig config, std::map<std::string, AddressInfo> addresses) : alive(true), clients(), config(config), addresses(addresses) {}
 
 ServerImpl::~ServerImpl() {
   Shutdown();
@@ -97,10 +107,11 @@ void hindsight_log(std::string message) {
 
 void ServerImpl::Run(int nhandlers) {
   HINDSIGHT(
-    hindsight_init("hello_world");
+    hindsight_init(config.Name().c_str());
   )
+  AddressInfo info = addresses[config.Name()];
 
-  std::string server_address("0.0.0.0:50051");
+  std::string server_address(info.deploy_addr + ":" + info.port);
 
   // Build the gRPC server
   ServerBuilder builder;

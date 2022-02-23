@@ -3,15 +3,18 @@
  */
 
 #include "hindsightgrpc/server.h"
+#include <map>
 
 int main(int argc, char** argv) {
   // Parse command-line arguments
-  if (argc < 5) {
-    std::cerr << "Usage: " << argv[0] << " --config /path/to/config.json --service service_name [--disable_hindsight]\n";
+  if (argc < 7) {
+    std::cerr << "Usage: " << argv[0] << " --config /path/to/config.json --addr_config /path/to/address_config.json --service service_name [--disable_hindsight]\n";
     return 1;
   }
+  // Parse command line arguments
   std::string path;
   std::string service_name;
+  std::string addr_path;
   bool enable_hindsight = true;
   for (int i = 1; i < argc; ++i) {
     if (std::string(argv[i]) == "--config") {
@@ -19,7 +22,7 @@ int main(int argc, char** argv) {
         path = argv[++i];
       } else {
         std::cerr << "--config option requires one argument" << std::endl;
-        std::cerr << "Usage: " << argv[0] << " --config /path/to/config.json --service service_name [--disable_hindsight]\n";
+        std::cerr << "Usage: " << argv[0] << " --config /path/to/config.json --addr_config /path/to/address_config.json --service service_name [--disable_hindsight]\n";
         return 1;
       }
     } else if (std::string(argv[i]) == "--disable_hindsight") {
@@ -29,18 +32,30 @@ int main(int argc, char** argv) {
         service_name = argv[++i];
       } else {
         std::cerr << "--service option requires one argument" << std::endl;
-        std::cerr << "Usage: " << argv[0] << " --config /path/to/config.json --service service_name [--disable_hindsight]\n";
+        std::cerr << "Usage: " << argv[0] << " --config /path/to/config.json --addr_config /path/to/address_config.json --service service_name [--disable_hindsight]\n";
+        return 1;
+      }
+    } else if (std::string(argv[i]) == "--addr_config") {
+      if ((i+1) < argc) {
+        addr_path = argv[++i];
+      } else {
+        std::cerr << "--addr_config option requires one argument" << std::endl;
+        std::cerr << "Usage: " << argv[0] << " --config /path/to/config.json --addr_config /path/to/address_config.json --service service_name [--disable_hindsight]\n";
         return 1;
       }
     }
   }
   if (path == "") {
     std::cerr << "--config argument is required" << std::endl;
-    std::cerr << "Usage: " << argv[0] << " --config /path/to/config.json --service service_name [--disable_hindsight]\n";
+    std::cerr << "Usage: " << argv[0] << " --config /path/to/config.json --addr_config /path/to/address_config.json --service service_name [--disable_hindsight]\n";
     return 1;
   } else if (service_name == "") {
     std::cerr << "--service argument is required" << std::endl;
-    std::cerr << "Usage: " << argv[0] << " --config /path/to/config.json --service service_name [--disable_hindsight]\n";
+    std::cerr << "Usage: " << argv[0] << " --config /path/to/config.json --addr_config /path/to/address_config.json --service service_name [--disable_hindsight]\n";
+    return 1;
+  } else if (addr_path == "") { 
+    std::cerr << "--addr_config argument is required" << std::endl;
+    std::cerr << "Usage: " << argv[0] << " --config /path/to/config.json --addr_config /path/to/address_config.json --service service_name [--disable_hindsight]\n";
     return 1;
   }
   std::cout << "Loading Config from " << path << "\n";
@@ -50,10 +65,13 @@ int main(int argc, char** argv) {
     std::cerr << "Unable to find service name " << service_name << " in the config file " << std::endl;
     return 1; 
   }
+  std::cout << "Loading Address Config from " << path << "\n";
+  json addr_config = hindsightgrpc::parse_config(addr_path);
+  std::map<std::string, hindsightgrpc::AddressInfo> addresses = hindsightgrpc::get_address_map(addr_config);
   hindsightgrpc::set_hindsight_status(enable_hindsight);
   std::string status = (enable_hindsight) ? "Enabled" : "Disabled";
   std::cout << "Hindsight is " << status << "\n";
-  hindsightgrpc::ServerImpl server(service_config);
+  hindsightgrpc::ServerImpl server(service_config, addresses);
   server.Run(1);
   server.Join();
 
