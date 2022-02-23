@@ -6,8 +6,10 @@
 
 #include <grpc/support/log.h>
 #include <grpcpp/grpcpp.h>
+#include <nlohmann/json.hpp>
 
 #include <iostream>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <thread>
@@ -34,6 +36,7 @@ using grpc::Status;
 using helloworld::Greeter;
 using helloworld::HelloReply;
 using helloworld::HelloRequest;
+using json = nlohmann::json;
 
 // Use to enable or disable hindsight
 bool hindsight_enabled = true;
@@ -48,6 +51,13 @@ namespace hindsightgrpc {
 
 void set_hindsight_status(bool is_enabled) {
   hindsight_enabled = is_enabled;
+}
+
+json parse_config(std::string filename) {
+  std::ifstream fin(filename);
+  json j;
+  fin >> j;
+  return j;
 }
 
 ServerImpl::ServerImpl() : alive(true), clients() {}

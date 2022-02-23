@@ -7,6 +7,7 @@
 
 #include <grpc/support/log.h>
 #include <grpcpp/grpcpp.h>
+#include <nlohmann/json.hpp>
 
 #include <iostream>
 #include <memory>
@@ -21,8 +22,6 @@
 extern "C" {
   #include "hindsight.h"
 }
-
-
 
 #include "helloworld.grpc.pb.h"
 
@@ -40,6 +39,7 @@ using grpc::Status;
 using helloworld::Greeter;
 using helloworld::HelloReply;
 using helloworld::HelloRequest;
+using json = nlohmann::json;
 
 namespace hindsightgrpc {
 
@@ -47,6 +47,7 @@ class ServerHandler;
 class ChildClient;
 
 void set_hindsight_status(bool is_enabled);
+json parse_config(std::string fname);
 
 /* A simple async gRPC server that can run multiple threads. */
 class ServerImpl final {
