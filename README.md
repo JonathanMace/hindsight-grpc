@@ -45,7 +45,7 @@ This will run the server.
 
 For example, to run a standalone RPC server, you can use the `single_server` topology as follows:
 ```
-./server -t ../config/single_server_topology.json -a ../config/single_server_addresses.json service1
+./server -t ../config/single_server_topology.json -a ../config/single_server_addresses.json --hindsight service1
 ```
 
 To enable hindsight, add the `--hindsight`/`-h` flag
@@ -78,13 +78,42 @@ for any corresponding short options.
 
 ### Running a Client
 
-To run a client,
+To run a client, you must also specify a topology and addresses file, and the name of the service to connect to
 
 ```
-./greeter_async_client2
+./client -t /path/to/topology.json -a /path/to/addresses.json service_name
 ```
 
 The client continuously submits requests and prints its throughput to the command line once per second.
+
+For example, to connect to the standalone RPC server, you can use the `single_server` topology as follows:
+```
+./client -t ../config/single_server_topology.json -a ../config/single_server_addresses.json service1
+```
+
+#### Client Command-Line Arguments
+
+Run `./client --help` for a full description of client arguments:
+
+```
+Usage: client [OPTION...] SERV
+A gRPC async client to the server.  The SERV argument specifies which server
+from the topology file to connect to.
+
+  -a, --addresses=FILE       An addresses file.  This is required.  See
+                             config/example_addresses.json for an example.
+  -c, --concurrency=NUM      The number of concurrent client threads to run.
+                             Each thread has its own RPC client.  Default 10.
+  -r, --requests             The number of concurrent outstanding requests per
+                             client.  Default 10.
+  -t, --topology=FILE        A topology file.  This is required.  See
+                             config/example_topology.json for an example.
+  -?, --help                 Give this help list
+      --usage                Give a short usage message
+
+Mandatory or optional arguments to long options are also mandatory or optional
+for any corresponding short options.
+```
 
 
 ### Adjusting work per request
