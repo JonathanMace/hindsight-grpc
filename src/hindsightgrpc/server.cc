@@ -89,7 +89,7 @@ std::map<std::string, AddressInfo> get_address_map(json global_config) {
   std::map<std::string, AddressInfo> addresses;
 
   for (auto it : global_config["addresses"]) {
-    addresses[it["name"]] = AddressInfo(it["name"], it["port"], it["deploy_addr"], it["hostname"]);
+    addresses[it["name"]] = AddressInfo(it["name"], it["port"], it["deploy_addr"], it["hostname"], it["agent_port"]);
   }
 
   return addresses;
@@ -106,10 +106,19 @@ void hindsight_log(std::string message) {
 }
 
 void ServerImpl::Run(int nhandlers) {
-  HINDSIGHT(
-    hindsight_init(config.Name().c_str());
-  )
   AddressInfo info = addresses[config.Name()];
+
+  HINDSIGHT(
+    HindsightConfig cfg = hindsight_load_config(config.Name().c_str());
+    // Manually override the cfg.address for breadcrumbs
+    std::string breadcrumb = info.hostname + ":" + info.agent_port;
+
+    cfg.address = (char*) malloc(sizeof(char) * (breadcrumb.size() + 1));
+    breadcrumb.copy(cfg.address, breadcrumb.size());
+    cfg.address[breadcrumb.size()] = '\0';
+
+    hindsight_init_with_config(config.Name().c_str(), cfg);
+  )
 
   std::string server_address(info.deploy_addr + ":" + info.port);
 

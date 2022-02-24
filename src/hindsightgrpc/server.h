@@ -50,12 +50,13 @@ void set_hindsight_status(bool is_enabled);
 
 struct AddressInfo {
   public:
-    AddressInfo(std::string name, std::string port, std::string deploy_addr, std::string hostname) : hostname(hostname), name(name), deploy_addr(deploy_addr), port(port) {}
+    AddressInfo(std::string name, std::string port, std::string deploy_addr, std::string hostname, std::string agent_port) : hostname(hostname), name(name), deploy_addr(deploy_addr), port(port), agent_port(agent_port) {}
     AddressInfo() {}
     std::string hostname;
     std::string port;
     std::string deploy_addr;
     std::string name;
+    std::string agent_port;
     std::string get_connection_address() { return hostname + ":" + port; }
 };
 
