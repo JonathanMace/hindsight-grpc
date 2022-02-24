@@ -86,9 +86,9 @@ class ServerImpl final {
 /* A handler thread of the server */
 class ServerHandler {
  public:
-  ServerHandler(ServerImpl* server, int handlerid, ServerCompletionQueue* cq) :
+  ServerHandler(ServerImpl* server, int handlerid, ServerCompletionQueue* cq, std::string local_address) :
     server_(server), handlerid_(handlerid), cq_(cq), request_id_seed(0),
-    clients(), local_address(hindsight_get_local_address()) {}
+    clients(), local_address(local_address) {}
   ~ServerHandler() {}
 
   void Run();

@@ -73,9 +73,15 @@ void ServerImpl::Run(int nhandlers) {
   server_ = builder.BuildAndStart();
   std::cout << "Server listening on " << server_address << std::endl;
 
+  std::string local_address = "";
+  HINDSIGHT(
+    local_address = std::string(hindsight_get_local_address());
+    std::cout << "Using " << local_address << " for Hindsight breadcrumb" << std::endl;
+  )
+
   // Start the handler threads
   for (int i = 0; i < nhandlers; i++) {
-    ServerHandler* handler = new ServerHandler(this, i, cqs[i].get());
+    ServerHandler* handler = new ServerHandler(this, i, cqs[i].get(), local_address);
     handlers.push_back(handler);
     threads.push_back(std::thread(&ServerHandler::Run, handler));
   }
