@@ -50,12 +50,23 @@ This should produce some binaries in the `build` directory
 
 ## Running
 
-After building:
+### Running a Server
+
+After building, you can execute the server using the following command:
 
 ```
-./server
+./server --config /path/to/config.json --addr_config /path/to/address_config.json --service service_name [--disable_hindsight]
 ```
 This will run the server
+
+#### Command-Line Arguments
+
++ `--config config_file`: Required; Path to the config.json file that contains the API information for every service. Please look at [src/example_config.json](src/example_config.json) for an example config file.
++ `--addr_config addr_file`: Required; Path to the config.json file that contains the deployment information for every service. Please look at [src/example_addr.json](src/example_addr.json) for an example config file.
++ `--service service_name`: Required; Unique name of the service. Must match **only** one service in the config file and address file.
++ `--disable_hindsight`: Optional; disables hindsight for this execution. Hindsight is enabled by default.
+
+### Running a Client
 
 To run a client,
 
@@ -81,18 +92,6 @@ for (int i = 0; i < 100000; i++) {
 ```
 
 This is just an arbitrary computation.  Remove it to make RPCs really fast.
-
-### Enabling/disabling Hindsight
-
-Currently this is a line of code to turn hindsight on or off
-
-[src/hindsightgrpc/server.cc#L39](https://gitlab.mpi-sws.org/cld/tracing/hindsight-grpc/-/blob/main/src/hindsightgrpc/server.cc#L39)
-```
-bool hindsight_enabled = true;
-```
-
-TODO: make this a compiler flag or just produce two binaries, one with and one without hindsight.
-
 
 ### Making child calls
 
