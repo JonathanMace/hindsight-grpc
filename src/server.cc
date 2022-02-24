@@ -4,75 +4,120 @@
 
 #include "hindsightgrpc/server.h"
 #include <map>
+#include <argp.h>
+
+
+const char *program_version = "hindsight-grpc 1.0";
+const char *program_bug_address = "<cld-science@mpi-sws.org>";
+static char doc[] = "A gRPC-based benchmarking program for building a topology"
+                    " of RPC servers that connect to each other.  Addresses "
+                    "and topologies are provided via a config file -- see the "
+                    "config directory for examples.  SERV must be specifie"
+                    "d, it must match the serv argument given to the hindsight"
+                    " agent, and it must be defined in the topology file given"
+                    " in the --topology flag";
+static char args_doc[] = "SERV";
+
+static struct argp_option options[] = {
+  {"concurrency",  'c', "NUM",  0,  "The server concurrency, ie the number of request processing threads to run" },
+  {"hindsight",  'h', 0,  0,  "Enable hindsight tracing" },
+  {"topology", 't', "FILE", 0, "A topology file.  This is required.  See config/example_topology.json for an example." },
+  {"addresses", 'a', "FILE", 0, "An addresses file.  This is required.  See config/example_addresses.json for an example." },
+  { 0 }
+};
+
+struct arguments {
+  bool hindsight_enabled;
+  int server_threads;
+  char* service_name;
+  char* topology_filename;
+  char* addresses_filename;
+};
+
+static error_t parse_opt (int key, char *arg, struct argp_state *state) {
+  struct arguments *arguments = (struct arguments*) state->input;
+
+  switch (key)
+    {
+    case 'c':
+      arguments->server_threads = atoi(arg);
+      break;
+    case 'h':
+      arguments->hindsight_enabled = true;
+      break;
+    case 't':
+      arguments->topology_filename = arg;
+      break;
+    case 'a':
+      arguments->addresses_filename = arg;
+      break;
+    case ARGP_KEY_ARG:
+      if (state->arg_num >= 1)
+        /* Too many arguments. */
+        argp_usage (state);
+
+      arguments->service_name = arg;
+      break;
+
+    case ARGP_KEY_END:
+      if (state->arg_num < 1)
+        /* Not enough arguments. */
+        argp_usage (state);
+      break;
+
+    default:
+      return ARGP_ERR_UNKNOWN;
+    }
+  return 0;
+}
+
+static struct argp argp = { options, parse_opt, args_doc, doc };
+
 
 int main(int argc, char** argv) {
-  // Parse command-line arguments
-  if (argc < 7) {
-    std::cerr << "Usage: " << argv[0] << " --config /path/to/config.json --addr_config /path/to/address_config.json --service service_name [--disable_hindsight]\n";
-    return 1;
+
+  struct arguments arguments;
+
+  /* Default values. */
+  arguments.hindsight_enabled = false;
+  arguments.server_threads = 1;
+  arguments.service_name = NULL;
+  arguments.topology_filename = NULL;
+  arguments.addresses_filename = NULL;
+
+  /* Parse the arguments */
+  argp_parse (&argp, argc, argv, 0, 0, &arguments);
+
+  /* Load the topology file and find the named service */
+  if (arguments.topology_filename == NULL) {
+    std::cerr << "Expected a topology file to be specified" << std::endl;
+    return 0;
   }
-  // Parse command line arguments
-  std::string path;
-  std::string service_name;
-  std::string addr_path;
-  bool enable_hindsight = true;
-  for (int i = 1; i < argc; ++i) {
-    if (std::string(argv[i]) == "--config") {
-      if ((i + 1) < argc) {
-        path = argv[++i];
-      } else {
-        std::cerr << "--config option requires one argument" << std::endl;
-        std::cerr << "Usage: " << argv[0] << " --config /path/to/config.json --addr_config /path/to/address_config.json --service service_name [--disable_hindsight]\n";
-        return 1;
-      }
-    } else if (std::string(argv[i]) == "--disable_hindsight") {
-      enable_hindsight = false;
-    } else if (std::string(argv[i]) == "--service") {
-      if ((i+1) < argc) {
-        service_name = argv[++i];
-      } else {
-        std::cerr << "--service option requires one argument" << std::endl;
-        std::cerr << "Usage: " << argv[0] << " --config /path/to/config.json --addr_config /path/to/address_config.json --service service_name [--disable_hindsight]\n";
-        return 1;
-      }
-    } else if (std::string(argv[i]) == "--addr_config") {
-      if ((i+1) < argc) {
-        addr_path = argv[++i];
-      } else {
-        std::cerr << "--addr_config option requires one argument" << std::endl;
-        std::cerr << "Usage: " << argv[0] << " --config /path/to/config.json --addr_config /path/to/address_config.json --service service_name [--disable_hindsight]\n";
-        return 1;
-      }
-    }
-  }
-  if (path == "") {
-    std::cerr << "--config argument is required" << std::endl;
-    std::cerr << "Usage: " << argv[0] << " --config /path/to/config.json --addr_config /path/to/address_config.json --service service_name [--disable_hindsight]\n";
-    return 1;
-  } else if (service_name == "") {
-    std::cerr << "--service argument is required" << std::endl;
-    std::cerr << "Usage: " << argv[0] << " --config /path/to/config.json --addr_config /path/to/address_config.json --service service_name [--disable_hindsight]\n";
-    return 1;
-  } else if (addr_path == "") { 
-    std::cerr << "--addr_config argument is required" << std::endl;
-    std::cerr << "Usage: " << argv[0] << " --config /path/to/config.json --addr_config /path/to/address_config.json --service service_name [--disable_hindsight]\n";
-    return 1;
-  }
-  std::cout << "Loading Config from " << path << "\n";
-  json config = hindsightgrpc::parse_config(path);
-  hindsightgrpc::ServiceConfig service_config = hindsightgrpc::get_service_config(config, service_name);
+  std::cout << "Loading topology from " << arguments.topology_filename << std::endl;
+  json config = hindsightgrpc::parse_config(arguments.topology_filename);
+  hindsightgrpc::ServiceConfig service_config = hindsightgrpc::get_service_config(config, arguments.service_name);
   if (service_config.Name() == "") {
-    std::cerr << "Unable to find service name " << service_name << " in the config file " << std::endl;
+    std::cerr << "Unable to find service " << arguments.service_name << " in topology " << arguments.topology_filename << std::endl;
     return 1; 
   }
-  std::cout << "Loading Address Config from " << path << "\n";
-  json addr_config = hindsightgrpc::parse_config(addr_path);
+
+  /* Load the addresses */
+  if (arguments.addresses_filename == NULL) {
+    std::cerr << "Expected an addresses file to be specified" << std::endl;
+    return 0;
+  }
+  std::cout << "Loading addresses from " << arguments.addresses_filename << std::endl;
+  json addr_config = hindsightgrpc::parse_config(arguments.addresses_filename);
   std::map<std::string, hindsightgrpc::AddressInfo> addresses = hindsightgrpc::get_address_map(addr_config);
-  hindsightgrpc::set_hindsight_status(enable_hindsight);
-  std::string status = (enable_hindsight) ? "Enabled" : "Disabled";
-  std::cout << "Hindsight is " << status << "\n";
+
+  /* Enable or disable hindsight globally */
+  hindsightgrpc::set_hindsight_status(arguments.hindsight_enabled);
+  std::string status = (arguments.hindsight_enabled) ? "enabled" : "disabled";
+  std::cout << "Hindsight is " << status << std::endl;
+
+  // Start the server
   hindsightgrpc::ServerImpl server(service_config, addresses);
-  server.Run(1);
+  server.Run(arguments.server_threads);
   server.Join();
 
   return 0;

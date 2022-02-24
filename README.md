@@ -39,9 +39,16 @@ This should produce some binaries in the `build` directory
 After building, you can execute the server using the following command:
 
 ```
-./server --config /path/to/config.json --addr_config /path/to/address_config.json --service service_name [--disable_hindsight]
+./server -t /path/to/topology.json -a /path/to/addresses.json [--hindsight] service_name
 ```
-This will run the server
+This will run the server.
+
+For example, to run a standalone RPC server, you can use the `single_server` topology as follows:
+```
+./server -t ../config/single_server_topology.json -a ../config/single_server_addresses.json service1
+```
+
+To enable hindsight, add the `--hindsight`/`-h` flag
 
 #### Command-Line Arguments
 

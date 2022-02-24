@@ -131,6 +131,7 @@ void ServerImpl::Run(int nhandlers) {
   )
 
   // Start the handler threads
+  std::cout << "Starting " << nhandlers << " handlers" << std::endl;
   for (int i = 0; i < nhandlers; i++) {
     ServerHandler* handler = new ServerHandler(this, i, cqs[i].get(), local_address, config);
     handlers.push_back(handler);
@@ -163,8 +164,6 @@ ChildClient* ServerImpl::GetClient(std::string address) {
 }
 
 void ServerHandler::Run() {
-  std::cout << "Handler " << handlerid_ << " running" << std::endl;
-
   // Spawn a new CallData instance to serve new clients.
   new Request(this, 0);
   void* tag;  // uniquely identifies a request.
