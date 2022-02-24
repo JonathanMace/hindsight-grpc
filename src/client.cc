@@ -35,7 +35,8 @@
 
 const char *program_version = "client 1.0";
 const char *program_bug_address = "<cld-science@mpi-sws.org>";
-static char doc[] = "A gRPC async client to the server.  The SERV argument specifies which server from the topology file to connect to.";
+static char doc[] = "A gRPC async client to the server.  The SERV argument specifies which server from the topology file to connect to."
+                    "To run a standalone client, simply run ./server standalone";
 static char args_doc[] = "SERV";
 
 static struct argp_option options[] = {
@@ -153,12 +154,11 @@ class GreeterClient {
       // corresponds solely to the request for updates introduced by Finish().
       GPR_ASSERT(ok);
 
-      count++;
 
-      // if (call->status.ok())
-      //   std::cout << "Greeter received: " << call->reply.message() << std::endl;
-      // else
-      //   std::cout << "RPC failed" << std::endl;
+      if (call->status.ok())
+        count++;
+      else
+        usleep(1000);
 
       // Submit next call
       std::string api_name = apis_.begin()->first;
@@ -230,6 +230,17 @@ int main(int argc, char** argv) {
 
   /* Parse the arguments */
   argp_parse (&argp, argc, argv, 0, 0, &arguments);
+
+  /* If 'standalone' is specified as the service name, it is a special case */
+  if (strcmp(arguments.service_name, "standalone") == 0) {
+    std::cout << "Using the built-in standalone configuration" << std::endl;
+    char service_name[] = "service1";
+    char topology_filename[] = "../config/single_server_topology.json";
+    char addresses_filename[] = "../config/single_server_addresses.json";
+    arguments.service_name = service_name;
+    arguments.topology_filename = topology_filename;
+    arguments.addresses_filename = addresses_filename;
+  }
 
   /* Load the topology file and find the named service */
   if (arguments.topology_filename == NULL) {

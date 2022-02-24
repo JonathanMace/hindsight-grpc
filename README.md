@@ -36,19 +36,29 @@ This should produce some binaries in the `build` directory
 
 ### Running a Server
 
-After building, you can execute the server using the following command:
+After building, you can run a standalone server using the following command:
+
+```
+./server standalone
+```
+
+To enable hindsight, run
+
+```
+./server --hindsight standalone
+```
+
+To run a server from a more complicated topology, you must specify a topology and addresses file, as well as a matching service_name that is defined in those files.
 
 ```
 ./server -t /path/to/topology.json -a /path/to/addresses.json [--hindsight] service_name
 ```
 This will run the server.
 
-For example, to run a standalone RPC server, you can use the `single_server` topology as follows:
+For example, the full command for the standalone server can alternately be specified as:
 ```
 ./server -t ../config/single_server_topology.json -a ../config/single_server_addresses.json --hindsight service1
 ```
-
-To enable hindsight, add the `--hindsight`/`-h` flag
 
 #### Server Command-Line Arguments
 
@@ -58,9 +68,10 @@ Run `./server --help` for a full description of server arguments:
 Usage: server [OPTION...] SERV
 A gRPC-based benchmarking program for building a topology of RPC servers that
 connect to each other.  Addresses and topologies are provided via a config file
--- see the config directory for examples.  SERV must be specified, it must
-match the serv argument given to the hindsight agent, and it must be defined in
-the topology file given in the --topology flag
+-- see the config directory for examples.
+To run a standalone server, run ./server standalone -- otherwise, SERV must be
+specified along with an addresses and topology file, and SERV must be defined
+in the topology file and match the serv argument given to the hindsigt agent.
 
   -a, --addresses=FILE       An addresses file.  This is required.  See
                              config/example_addresses.json for an example.
@@ -78,15 +89,21 @@ for any corresponding short options.
 
 ### Running a Client
 
-To run a client, you must also specify a topology and addresses file, and the name of the service to connect to
+To run a client to the standalone server, use the following command:
+
+```
+./client standalone
+```
+
+The client continuously submits requests and prints its throughput to the command line once per second.
+
+As with the server, you can run a client to a more complicated topology by specifying a topology and addresses file
 
 ```
 ./client -t /path/to/topology.json -a /path/to/addresses.json service_name
 ```
 
-The client continuously submits requests and prints its throughput to the command line once per second.
-
-For example, to connect to the standalone RPC server, you can use the `single_server` topology as follows:
+For example, the full command for the standalone client can alternately be specified as:
 ```
 ./client -t ../config/single_server_topology.json -a ../config/single_server_addresses.json service1
 ```
@@ -98,7 +115,8 @@ Run `./client --help` for a full description of client arguments:
 ```
 Usage: client [OPTION...] SERV
 A gRPC async client to the server.  The SERV argument specifies which server
-from the topology file to connect to.
+from the topology file to connect to.To run a standalone client, simply run
+./server standalone
 
   -a, --addresses=FILE       An addresses file.  This is required.  See
                              config/example_addresses.json for an example.

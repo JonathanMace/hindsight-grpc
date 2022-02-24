@@ -12,10 +12,12 @@ const char *program_bug_address = "<cld-science@mpi-sws.org>";
 static char doc[] = "A gRPC-based benchmarking program for building a topology"
                     " of RPC servers that connect to each other.  Addresses "
                     "and topologies are provided via a config file -- see the "
-                    "config directory for examples.  SERV must be specifie"
-                    "d, it must match the serv argument given to the hindsight"
-                    " agent, and it must be defined in the topology file given"
-                    " in the --topology flag";
+                    "config directory for examples.\n"
+                    "To run a standalone server, run ./server standalone -- "
+                    "otherwise, SERV must be specified along with an addresses"
+                    " and topology file, and SERV must be defined in the topol"
+                    "ogy file and match the serv argument given to the hindsig"
+                    "t agent.";
 static char args_doc[] = "SERV";
 
 static struct argp_option options[] = {
@@ -87,6 +89,17 @@ int main(int argc, char** argv) {
 
   /* Parse the arguments */
   argp_parse (&argp, argc, argv, 0, 0, &arguments);
+
+  /* If 'standalone' is specified as the service name, it is a special case */
+  if (strcmp(arguments.service_name, "standalone") == 0) {
+    std::cout << "Using the built-in standalone configuration" << std::endl;
+    char service_name[] = "service1";
+    char topology_filename[] = "../config/single_server_topology.json";
+    char addresses_filename[] = "../config/single_server_addresses.json";
+    arguments.service_name = service_name;
+    arguments.topology_filename = topology_filename;
+    arguments.addresses_filename = addresses_filename;
+  }
 
   /* Load the topology file and find the named service */
   if (arguments.topology_filename == NULL) {
