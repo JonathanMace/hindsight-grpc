@@ -33,7 +33,7 @@
 #include <argp.h>
 
 
-const char *program_version = "greeter-async-client 1.0";
+const char *program_version = "client 1.0";
 const char *program_bug_address = "<cld-science@mpi-sws.org>";
 static char doc[] = "A gRPC async client to the server.  The SERV argument specifies which server from the topology file to connect to.";
 static char args_doc[] = "SERV";
