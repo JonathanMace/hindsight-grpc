@@ -61,7 +61,7 @@ json parse_config(std::string filename) {
 }
 
 ServiceConfig get_service_config(json global_config, std::string service_name) {
-  std::vector<API> apis;
+  std::map<std::string, API> apis;
   bool found = false;
   for (auto it : global_config["services"]) {
     if (it["name"] == service_name) {
@@ -72,7 +72,7 @@ ServiceConfig get_service_config(json global_config, std::string service_name) {
           children.push_back(child);
         }
         API api = API(ait["name"], ait["exec"], children);
-        apis.push_back(api);
+        apis[ait["name"]] = api;
       }
       // We have found the service!
       found = true;
@@ -237,6 +237,8 @@ void Request::Proceed() {
       HINDSIGHT_LOG("Received new request");
     )
 
+    API api_info = handler_->server_->config.get_api(request_.name());
+    // TODO: Process something for mid-point of the execution value (api_info.exec) of this API!
     float* values = new float[10000];
 
     float x = 5.0;
@@ -248,15 +250,22 @@ void Request::Proceed() {
 
     handler_->PrepareNextRequest();
 
-    // Make some number of child calls
-    if (rand() % 2 == 5) {
-      HINDSIGHT_LOG("making child calls");
-
-      // make child responses
-      InvokeChildren(1);
-
+    // Use the child-call services based on the API info in the ServiceConfig
+    std::vector<Outcall> child_calls;
+    for (auto child : api_info.children) {
+      int probability = int(child.get_probability() * 100);
+      if (rand() % 100 < probability) {
+        std::string log_stmt = "Making child call to " + child.get_unique_name();
+        HINDSIGHT_LOG(log_stmt.c_str());
+        child_calls.push_back(child);
+      } else {
+        std::string log_stmt = "Not making child call to " + child.get_unique_name();
+        HINDSIGHT_LOG(log_stmt.c_str());
+      }
+    }
+    if (child_calls.size() > 0) {
+      InvokeChildren(child_calls);
     } else {
-      HINDSIGHT_LOG("not making child calls");
       Complete();
     }
 
@@ -287,14 +296,14 @@ void Request::Proceed() {
   }
 }
 
-void Request::InvokeChildren(int nchildren) {
+void Request::InvokeChildren(std::vector<Outcall> outcalls) {
   status_ = AWAITCHILDREN;
 
-
-  for (int i = 0; i < nchildren; i++) {
-    ChildClient* client = handler_->GetClient("127.0.0.1:50051");
+  for (auto outcall : outcalls) {
+    std::string address = handler_->server_->get_address(outcall.get_service_name());
+    ChildClient* client = handler_->GetClient(address);
     outstanding_children++;
-    client->Call(this);
+    client->Call(this, &outcall);
   }
 
   HINDSIGHT_LOG("Awaiting child responses");
@@ -354,14 +363,15 @@ ChildClient::ChildClient(std::string address) : address(address),
 
 ChildClient::~ChildClient() {}
 
-ChildCall* ChildClient::Call(Request* parent) {
-  ChildCall* call = new ChildCall(this, parent);
+ChildCall* ChildClient::Call(Request* parent, Outcall* outcall) {
+  //TODO: Modify this to accept an Outcall parameter
+  ChildCall* call = new ChildCall(this, parent, outcall);
   call->SendCall();
   return call;
 }
 
-ChildCall::ChildCall(ChildClient* child, Request* parent) : child_(child),
-  parent_(parent) {}
+ChildCall::ChildCall(ChildClient* child, Request* parent, Outcall* outcall) : child_(child),
+  parent_(parent), outcall_(outcall) {}
 
 ChildCall::~ChildCall() {}
 
@@ -370,7 +380,7 @@ void ChildCall::SendCall() {
 
   // Create the RPC request
   HelloRequest request;
-  request.set_name("a_recursive_childcall");
+  request.set_name(outcall_->get_api_name());
   HINDSIGHT(
     request.mutable_hindsight()->set_trace_id(hindsight_get_traceid());
     request.mutable_hindsight()->add_breadcrumb(

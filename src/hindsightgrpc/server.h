@@ -56,6 +56,7 @@ struct AddressInfo {
     std::string port;
     std::string deploy_addr;
     std::string name;
+    std::string get_connection_address() { return hostname + ":" + port; }
 };
 
 /* A potential outgoing call to an api in a different service*/
@@ -66,6 +67,11 @@ class Outcall {
       os << outcall.service_name << "," << outcall.api_name << "," << outcall.probability;
       return os;
     }
+
+    std::string get_unique_name() { return service_name + ":" + api_name; }
+    std::string get_service_name() { return service_name; }
+    std::string get_api_name() { return api_name; }
+    double get_probability() { return probability; }
   private:
     std::string service_name;
     std::string api_name;
@@ -76,6 +82,7 @@ class Outcall {
 class API {
   public:
     API(std::string name, int exec, std::vector<Outcall> children) : name(name), exec(exec), children(children) {}
+    API() {}
     friend std::ostream& operator<<(std::ostream& os, const API& api) {
       os << api.name << ": " << api.exec << "\n";
       for (auto child : api.children) {
@@ -84,30 +91,32 @@ class API {
       return os;  
     }
  
+    std::vector<Outcall> children; 
   private:
     std::string name;
     int exec;
-    std::vector<Outcall> children; 
 };
 
 /* A service config*/
 class ServiceConfig {
   public:
-    ServiceConfig(std::string name, std::vector<API> apis) : name(name), apis(apis) {}
+    ServiceConfig(std::string name, std::map<std::string, API> apis) : name(name), apis(apis) {}
 
     friend std::ostream& operator<<(std::ostream& os, const ServiceConfig& config) {
       os << config.name << "\n";
       for (auto api : config.apis) {
-        os << "\t" << api << "\n";
+        os << "\t" << api.second << "\n";
       }
       return os;
     }
 
     std::string Name() {return name;}
 
+    API get_api(std::string api_name) { return apis[api_name]; }
+
   private:
     std::string name;
-    std::vector<API> apis;
+    std::map<std::string, API> apis;
 };
 
 json parse_config(std::string fname);
@@ -132,9 +141,12 @@ class ServerImpl final {
   /* Thread-safe access to RPC clients*/
   ChildClient* GetClient(std::string address);
 
+  std::string get_address(std::string service_name) { return addresses[service_name].get_connection_address(); }
+
  public:
   Greeter::AsyncService service_;
   std::atomic_bool alive;
+  ServiceConfig config;
 
  private:
   // Clients to other RPC servers
@@ -150,7 +162,6 @@ class ServerImpl final {
   // gRPC bits
   std::vector<std::unique_ptr<ServerCompletionQueue>> cqs;
   std::unique_ptr<Server> server_;
-  ServiceConfig config;
 };
 
 /* A handler thread of the server */
@@ -186,7 +197,7 @@ class ChildClient {
   explicit ChildClient(std::string address);
   ~ChildClient();
 
-  ChildCall* Call(Request* parent);
+  ChildCall* Call(Request* parent, Outcall* outcall);
 
  public:
   std::string address;
@@ -210,7 +221,7 @@ class Request : public Callback {
   ~Request();
 
   void Proceed();
-  void InvokeChildren(int nchildren);
+  void InvokeChildren(std::vector<Outcall> calls);
   void ChildResponseReceived(ChildCall* call);
   void Complete();
 
@@ -240,7 +251,7 @@ class Request : public Callback {
 // A call to another RPC server
 class ChildCall : public Callback {
  public:
-  ChildCall(ChildClient* child, Request* parent);
+  ChildCall(ChildClient* child, Request* parent, Outcall* outcall);
   ~ChildCall();
 
   // Initiates the call
@@ -253,6 +264,7 @@ class ChildCall : public Callback {
   // Server pieces
   ChildClient* child_;
   Request* parent_;
+  Outcall* outcall_;
 
   // gRPC pieces
   ClientContext context;
