@@ -50,12 +50,31 @@ For example, to run a standalone RPC server, you can use the `single_server` top
 
 To enable hindsight, add the `--hindsight`/`-h` flag
 
-#### Command-Line Arguments
+#### Server Command-Line Arguments
 
-+ `--config config_file`: Required; Path to the config.json file that contains the API information for every service. Please look at [src/example_config.json](src/example_config.json) for an example config file.
-+ `--addr_config addr_file`: Required; Path to the config.json file that contains the deployment information for every service. Please look at [src/example_addr.json](src/example_addr.json) for an example config file.
-+ `--service service_name`: Required; Unique name of the service. Must match **only** one service in the config file and address file.
-+ `--disable_hindsight`: Optional; disables hindsight for this execution. Hindsight is enabled by default.
+Run `./server --help` for a full description of server arguments:
+
+```
+Usage: server [OPTION...] SERV
+A gRPC-based benchmarking program for building a topology of RPC servers that
+connect to each other.  Addresses and topologies are provided via a config file
+-- see the config directory for examples.  SERV must be specified, it must
+match the serv argument given to the hindsight agent, and it must be defined in
+the topology file given in the --topology flag
+
+  -a, --addresses=FILE       An addresses file.  This is required.  See
+                             config/example_addresses.json for an example.
+  -c, --concurrency=NUM      The server concurrency, ie the number of request
+                             processing threads to run
+  -h, --hindsight            Enable hindsight tracing
+  -t, --topology=FILE        A topology file.  This is required.  See
+                             config/example_topology.json for an example.
+  -?, --help                 Give this help list
+      --usage                Give a short usage message
+
+Mandatory or optional arguments to long options are also mandatory or optional
+for any corresponding short options.
+```
 
 ### Running a Client
 

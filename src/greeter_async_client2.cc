@@ -29,11 +29,69 @@
 
 #include "hindsightgrpc/server.h"
 
-#ifdef BAZEL_BUILD
-#include "examples/protos/helloworld.grpc.pb.h"
-#else
 #include "helloworld.grpc.pb.h"
-#endif
+#include <argp.h>
+
+
+const char *program_version = "greeter-async-client 1.0";
+const char *program_bug_address = "<cld-science@mpi-sws.org>";
+static char doc[] = "A gRPC async client to the server.  The SERV argument specifies which server from the topology file to connect to.";
+static char args_doc[] = "SERV";
+
+static struct argp_option options[] = {
+  {"concurrency",  'c', "NUM",  0,  "The number of concurrent client threads to run.  Each thread has its own RPC client.  Default 10." },
+  {"requests",  'r', 0,  0,  "The number of concurrent outstanding requests per client.  Default 10." },
+  {"topology", 't', "FILE", 0, "A topology file.  This is required.  See config/example_topology.json for an example." },
+  {"addresses", 'a', "FILE", 0, "An addresses file.  This is required.  See config/example_addresses.json for an example." },
+  { 0 }
+};
+
+struct arguments {
+  int concurrency;
+  int requests;
+  char* service_name;
+  char* topology_filename;
+  char* addresses_filename;
+};
+
+static error_t parse_opt (int key, char *arg, struct argp_state *state) {
+  struct arguments *arguments = (struct arguments*) state->input;
+
+  switch (key)
+    {
+    case 'c':
+      arguments->concurrency = atoi(arg);
+      break;
+    case 'r':
+      arguments->requests = atoi(arg);
+      break;
+    case 't':
+      arguments->topology_filename = arg;
+      break;
+    case 'a':
+      arguments->addresses_filename = arg;
+      break;
+    case ARGP_KEY_ARG:
+      if (state->arg_num >= 1)
+        /* Too many arguments. */
+        argp_usage (state);
+
+      arguments->service_name = arg;
+      break;
+
+    case ARGP_KEY_END:
+      if (state->arg_num < 1)
+        /* Not enough arguments. */
+        argp_usage (state);
+      break;
+
+    default:
+      return ARGP_ERR_UNKNOWN;
+    }
+  return 0;
+}
+
+static struct argp argp = { options, parse_opt, args_doc, doc };
 
 using grpc::Channel;
 using grpc::ClientAsyncResponseReader;
@@ -160,84 +218,56 @@ void printthread() {
 }
 
 int main(int argc, char** argv) {
-  if (argc < 7) {
-    std::cerr << "Usage: " << argv[0] << " --config /path/to/config.json --addr_config /path/to/address_config.json --service service_name\n";
-    return 1;
+
+  struct arguments arguments;
+
+  /* Default values. */
+  arguments.concurrency = 10;
+  arguments.requests = 10;
+  arguments.service_name = NULL;
+  arguments.topology_filename = NULL;
+  arguments.addresses_filename = NULL;
+
+  /* Parse the arguments */
+  argp_parse (&argp, argc, argv, 0, 0, &arguments);
+
+  /* Load the topology file and find the named service */
+  if (arguments.topology_filename == NULL) {
+    std::cerr << "Expected a topology file to be specified" << std::endl;
+    return 0;
   }
-  // Parse command line arguments
-  std::string path;
-  std::string service_name;
-  std::string addr_path;
-  bool enable_hindsight = true;
-  for (int i = 1; i < argc; ++i) {
-    if (std::string(argv[i]) == "--config") {
-      if ((i + 1) < argc) {
-        path = argv[++i];
-      } else {
-        std::cerr << "--config option requires one argument" << std::endl;
-        std::cerr << "Usage: " << argv[0] << " --config /path/to/config.json --addr_config /path/to/address_config.json --service service_name [--disable_hindsight]\n";
-        return 1;
-      }
-    } else if (std::string(argv[i]) == "--service") {
-      if ((i+1) < argc) {
-        service_name = argv[++i];
-      } else {
-        std::cerr << "--service option requires one argument" << std::endl;
-        std::cerr << "Usage: " << argv[0] << " --config /path/to/config.json --addr_config /path/to/address_config.json --service service_name [--disable_hindsight]\n";
-        return 1;
-      }
-    } else if (std::string(argv[i]) == "--addr_config") {
-      if ((i+1) < argc) {
-        addr_path = argv[++i];
-      } else {
-        std::cerr << "--addr_config option requires one argument" << std::endl;
-        std::cerr << "Usage: " << argv[0] << " --config /path/to/config.json --addr_config /path/to/address_config.json --service service_name [--disable_hindsight]\n";
-        return 1;
-      }
-    }
-  }
-  if (path == "") {
-    std::cerr << "--config argument is required" << std::endl;
-    std::cerr << "Usage: " << argv[0] << " --config /path/to/config.json --addr_config /path/to/address_config.json --service service_name [--disable_hindsight]\n";
-    return 1;
-  } else if (service_name == "") {
-    std::cerr << "--service argument is required" << std::endl;
-    std::cerr << "Usage: " << argv[0] << " --config /path/to/config.json --addr_config /path/to/address_config.json --service service_name [--disable_hindsight]\n";
-    return 1;
-  } else if (addr_path == "") { 
-    std::cerr << "--addr_config argument is required" << std::endl;
-    std::cerr << "Usage: " << argv[0] << " --config /path/to/config.json --addr_config /path/to/address_config.json --service service_name [--disable_hindsight]\n";
-    return 1;
-  }
-  std::cout << "Loading Config from " << path << "\n";
-  json config = hindsightgrpc::parse_config(path);
-  hindsightgrpc::ServiceConfig service_config = hindsightgrpc::get_service_config(config, service_name);
+  std::cout << "Loading topology from " << arguments.topology_filename << std::endl;
+  json config = hindsightgrpc::parse_config(arguments.topology_filename);
+  hindsightgrpc::ServiceConfig service_config = hindsightgrpc::get_service_config(config, arguments.service_name);
   if (service_config.Name() == "") {
-    std::cerr << "Unable to find service name " << service_name << " in the config file " << std::endl;
+    std::cerr << "Unable to find service " << arguments.service_name << " in topology " << arguments.topology_filename << std::endl;
     return 1; 
   }
-  std::cout << "Loading Address Config from " << path << "\n";
-  json addr_config = hindsightgrpc::parse_config(addr_path);
-  std::map<std::string, hindsightgrpc::AddressInfo> addresses = hindsightgrpc::get_address_map(addr_config);
-  std::string connection_address = addresses[service_name].get_connection_address();
 
-  count = 0;
-  // Instantiate the client. It requires a channel, out of which the actual RPCs
-  // are created. This channel models a connection to an endpoint.
-  // We indicate that the channel isn't authenticated
-  // (use of InsecureChannelCredentials()).
+
+  /* Load the addresses */
+  if (arguments.addresses_filename == NULL) {
+    std::cerr << "Expected an addresses file to be specified" << std::endl;
+    return 0;
+  }
+  std::cout << "Loading addresses from " << arguments.addresses_filename << std::endl;
+  json addr_config = hindsightgrpc::parse_config(arguments.addresses_filename);
+  std::map<std::string, hindsightgrpc::AddressInfo> addresses = hindsightgrpc::get_address_map(addr_config);
+  std::string connection_address = addresses[arguments.service_name].get_connection_address();
+
 
   std::vector<std::thread> threads;
   const std::map<std::string, hindsightgrpc::API> apis = service_config.get_apis();
 
-  for (int i = 0; i < 10; i++) {
+  for (int i = 0; i < arguments.concurrency; i++) {
     GreeterClient* greeter = new GreeterClient(grpc::CreateChannel(
         connection_address, grpc::InsecureChannelCredentials()), apis);
 
     // Spawn reader thread that loops indefinitely
     threads.push_back(std::thread(&GreeterClient::AsyncCompleteRpc, greeter));
 
-    for (int j = 0; j < 10; j++) {
+    // Initiate the first REQUESTS calls
+    for (int j = 0; j < arguments.requests; j++) {
       std::string api_name = apis.begin()->first;
       greeter->SayHello(api_name);  // The actual RPC call!
     }
