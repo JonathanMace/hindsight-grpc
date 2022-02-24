@@ -6,7 +6,7 @@
 
 #include <grpc/support/log.h>
 #include <grpcpp/grpcpp.h>
-#include <nlohmann/json.hpp>
+#include <json.hpp>
 
 #include <iostream>
 #include <fstream>
