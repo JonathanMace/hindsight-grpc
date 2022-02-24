@@ -3,19 +3,19 @@
         {
             "name": "service1",
             "deploy_addr": "0.0.0.0",
-            "hostname": "service1",
+            "hostname": "localhost",
             "port": "50051"
         },
         {
             "name": "service2",
             "deploy_addr": "0.0.0.0",
-            "hostname": "service2",
+            "hostname": "localhost",
             "port": "50052"
         },
         {
             "name": "service3",
             "deploy_addr": "0.0.0.0",
-            "hostname": "service3",
+            "hostname": "localhost",
             "port": "50053"
         }
     ]
