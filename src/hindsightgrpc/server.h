@@ -114,6 +114,8 @@ class ServiceConfig {
 
     API get_api(std::string api_name) { return apis[api_name]; }
 
+    const std::map<std::string, API>& get_apis() { return apis; }
+
   private:
     std::string name;
     std::map<std::string, API> apis;

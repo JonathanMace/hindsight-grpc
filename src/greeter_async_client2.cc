@@ -22,9 +22,12 @@
 #include <thread>
 #include <atomic>
 #include <chrono>
+#include <map>
 
 #include <grpc/support/log.h>
 #include <grpcpp/grpcpp.h>
+
+#include "hindsightgrpc/server.h"
 
 #ifdef BAZEL_BUILD
 #include "examples/protos/helloworld.grpc.pb.h"
@@ -46,14 +49,14 @@ std::atomic_uint64_t count;
 class GreeterClient {
  public:
   uint64_t trace_id_seed = 1000;
-  explicit GreeterClient(std::shared_ptr<Channel> channel)
-      : stub_(Greeter::NewStub(channel)) {}
+  explicit GreeterClient(std::shared_ptr<Channel> channel, const std::map<std::string, hindsightgrpc::API> apis)
+      : stub_(Greeter::NewStub(channel)), apis_(apis) {}
 
   // Assembles the client's payload and sends it to the server.
-  void SayHello(const std::string& user) {
+  void SayHello(const std::string& api_name) {
     // Data we are sending to the server.
     HelloRequest request;
-    request.set_name(user);
+    request.set_name(api_name);
     uint64_t trace_id = trace_id_seed++;
     request.mutable_hindsight()->set_trace_id(trace_id);
 
@@ -100,17 +103,14 @@ class GreeterClient {
       //   std::cout << "RPC failed" << std::endl;
 
       // Submit next call
-      std::string user("blah blah blah blah blah blah blah blah blah blah blah blah blah blah blah ");
-      SayHello(user);  // The actual RPC call!
+      std::string api_name = apis_.begin()->first;
+      SayHello(api_name);  // The actual RPC call!
 
 
       // Once we're complete, deallocate the call object.
       delete call;
     }
   }
-
-
-
 
  private:
   // struct for keeping state and data information
@@ -131,6 +131,7 @@ class GreeterClient {
   // Out of the passed in Channel comes the stub, stored here, our view of the
   // server's exposed services.
   std::unique_ptr<Greeter::Stub> stub_;
+  const std::map<std::string, hindsightgrpc::API> apis_;
 
   // The producer-consumer queue we use to communicate asynchronously with the
   // gRPC runtime.
@@ -159,24 +160,86 @@ void printthread() {
 }
 
 int main(int argc, char** argv) {
+  if (argc < 7) {
+    std::cerr << "Usage: " << argv[0] << " --config /path/to/config.json --addr_config /path/to/address_config.json --service service_name\n";
+    return 1;
+  }
+  // Parse command line arguments
+  std::string path;
+  std::string service_name;
+  std::string addr_path;
+  bool enable_hindsight = true;
+  for (int i = 1; i < argc; ++i) {
+    if (std::string(argv[i]) == "--config") {
+      if ((i + 1) < argc) {
+        path = argv[++i];
+      } else {
+        std::cerr << "--config option requires one argument" << std::endl;
+        std::cerr << "Usage: " << argv[0] << " --config /path/to/config.json --addr_config /path/to/address_config.json --service service_name [--disable_hindsight]\n";
+        return 1;
+      }
+    } else if (std::string(argv[i]) == "--service") {
+      if ((i+1) < argc) {
+        service_name = argv[++i];
+      } else {
+        std::cerr << "--service option requires one argument" << std::endl;
+        std::cerr << "Usage: " << argv[0] << " --config /path/to/config.json --addr_config /path/to/address_config.json --service service_name [--disable_hindsight]\n";
+        return 1;
+      }
+    } else if (std::string(argv[i]) == "--addr_config") {
+      if ((i+1) < argc) {
+        addr_path = argv[++i];
+      } else {
+        std::cerr << "--addr_config option requires one argument" << std::endl;
+        std::cerr << "Usage: " << argv[0] << " --config /path/to/config.json --addr_config /path/to/address_config.json --service service_name [--disable_hindsight]\n";
+        return 1;
+      }
+    }
+  }
+  if (path == "") {
+    std::cerr << "--config argument is required" << std::endl;
+    std::cerr << "Usage: " << argv[0] << " --config /path/to/config.json --addr_config /path/to/address_config.json --service service_name [--disable_hindsight]\n";
+    return 1;
+  } else if (service_name == "") {
+    std::cerr << "--service argument is required" << std::endl;
+    std::cerr << "Usage: " << argv[0] << " --config /path/to/config.json --addr_config /path/to/address_config.json --service service_name [--disable_hindsight]\n";
+    return 1;
+  } else if (addr_path == "") { 
+    std::cerr << "--addr_config argument is required" << std::endl;
+    std::cerr << "Usage: " << argv[0] << " --config /path/to/config.json --addr_config /path/to/address_config.json --service service_name [--disable_hindsight]\n";
+    return 1;
+  }
+  std::cout << "Loading Config from " << path << "\n";
+  json config = hindsightgrpc::parse_config(path);
+  hindsightgrpc::ServiceConfig service_config = hindsightgrpc::get_service_config(config, service_name);
+  if (service_config.Name() == "") {
+    std::cerr << "Unable to find service name " << service_name << " in the config file " << std::endl;
+    return 1; 
+  }
+  std::cout << "Loading Address Config from " << path << "\n";
+  json addr_config = hindsightgrpc::parse_config(addr_path);
+  std::map<std::string, hindsightgrpc::AddressInfo> addresses = hindsightgrpc::get_address_map(addr_config);
+  std::string connection_address = addresses[service_name].get_connection_address();
+
   count = 0;
   // Instantiate the client. It requires a channel, out of which the actual RPCs
-  // are created. This channel models a connection to an endpoint (in this case,
-  // localhost at port 50051). We indicate that the channel isn't authenticated
+  // are created. This channel models a connection to an endpoint.
+  // We indicate that the channel isn't authenticated
   // (use of InsecureChannelCredentials()).
 
   std::vector<std::thread> threads;
+  const std::map<std::string, hindsightgrpc::API> apis = service_config.get_apis();
 
   for (int i = 0; i < 10; i++) {
     GreeterClient* greeter = new GreeterClient(grpc::CreateChannel(
-        "localhost:50051", grpc::InsecureChannelCredentials()));
+        connection_address, grpc::InsecureChannelCredentials()), apis);
 
     // Spawn reader thread that loops indefinitely
     threads.push_back(std::thread(&GreeterClient::AsyncCompleteRpc, greeter));
 
     for (int j = 0; j < 10; j++) {
-      std::string user("world world world world world world world world world world " + std::to_string(i));
-      greeter->SayHello(user);  // The actual RPC call!
+      std::string api_name = apis.begin()->first;
+      greeter->SayHello(api_name);  // The actual RPC call!
     }
 
   }
