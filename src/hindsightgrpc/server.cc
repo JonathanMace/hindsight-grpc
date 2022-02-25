@@ -3,6 +3,7 @@
  */
 
 #include "server.h"
+#include "topology.h"
 
 #include <grpc/support/log.h>
 #include <grpcpp/grpcpp.h>
@@ -51,48 +52,6 @@ namespace hindsightgrpc {
 
 void set_hindsight_status(bool is_enabled) {
   hindsight_enabled = is_enabled;
-}
-
-json parse_config(std::string filename) {
-  std::ifstream fin(filename);
-  json j;
-  fin >> j;
-  return j;
-}
-
-ServiceConfig get_service_config(json global_config, std::string service_name) {
-  std::map<std::string, API> apis;
-  bool found = false;
-  for (auto it : global_config["services"]) {
-    if (it["name"] == service_name) {
-      for (auto ait : it["apis"]) {
-        std::vector<Outcall> children;
-        for (auto chit : ait["children"]) {
-          Outcall child = Outcall(chit["service"], chit["api"], chit["probability"]);
-          children.push_back(child);
-        }
-        API api = API(ait["name"], ait["exec"], children);
-        apis[ait["name"]] = api;
-      }
-      // We have found the service!
-      found = true;
-      break;
-    }
-  }
-  if (!found) {
-    service_name = "";
-  }
-  return ServiceConfig(service_name, apis);
-}
-
-std::map<std::string, AddressInfo> get_address_map(json global_config) {
-  std::map<std::string, AddressInfo> addresses;
-
-  for (auto it : global_config["addresses"]) {
-    addresses[it["name"]] = AddressInfo(it["name"], it["port"], it["deploy_addr"], it["hostname"], it["agent_port"]);
-  }
-
-  return addresses;
 }
 
 ServerImpl::ServerImpl(ServiceConfig config, std::map<std::string, AddressInfo> addresses) : alive(true), clients(), config(config), addresses(addresses) {}

@@ -2,6 +2,7 @@
  * Copyright 2022 Max Planck Institute for Software Systems *
  */
 
+#pragma once
 #ifndef SRC_HINDSIGHTGRPC_SERVER_H_
 #define SRC_HINDSIGHTGRPC_SERVER_H_
 
@@ -25,6 +26,8 @@ extern "C" {
 
 #include "helloworld.grpc.pb.h"
 
+#include "topology.h"
+
 using grpc::Server;
 using grpc::ServerAsyncResponseWriter;
 using grpc::ServerBuilder;
@@ -47,84 +50,6 @@ class ServerHandler;
 class ChildClient;
 
 void set_hindsight_status(bool is_enabled);
-
-struct AddressInfo {
-  public:
-    AddressInfo(std::string name, std::string port, std::string deploy_addr, std::string hostname, std::string agent_port) : hostname(hostname), name(name), deploy_addr(deploy_addr), port(port), agent_port(agent_port) {}
-    AddressInfo() {}
-    std::string hostname;
-    std::string port;
-    std::string deploy_addr;
-    std::string name;
-    std::string agent_port;
-    std::string get_connection_address() { return hostname + ":" + port; }
-};
-
-/* A potential outgoing call to an api in a different service*/
-class Outcall {
-  public:
-    Outcall(std::string service_name, std::string api_name, int probability) : service_name(service_name), api_name(api_name), probability(probability) {}
-    friend std::ostream& operator<<(std::ostream& os, const Outcall& outcall) {
-      os << outcall.service_name << "," << outcall.api_name << "," << outcall.probability;
-      return os;
-    }
-
-    std::string get_unique_name() { return service_name + ":" + api_name; }
-    std::string get_service_name() { return service_name; }
-    std::string get_api_name() { return api_name; }
-    int get_probability() { return probability; }
-  private:
-    std::string service_name;
-    std::string api_name;
-    int probability;
-};
-
-/* An API provided by the service */
-class API {
-  public:
-    API(std::string name, int exec, std::vector<Outcall> children) : name(name), exec(exec), children(children) {}
-    API() {}
-    friend std::ostream& operator<<(std::ostream& os, const API& api) {
-      os << api.name << ": " << api.exec << "\n";
-      for (auto child : api.children) {
-        os << "\t\t" << child << "\n";
-      }
-      return os;  
-    }
- 
-    std::vector<Outcall> children; 
-  private:
-    std::string name;
-    int exec;
-};
-
-/* A service config*/
-class ServiceConfig {
-  public:
-    ServiceConfig(std::string name, std::map<std::string, API> apis) : name(name), apis(apis) {}
-
-    friend std::ostream& operator<<(std::ostream& os, const ServiceConfig& config) {
-      os << config.name << "\n";
-      for (auto api : config.apis) {
-        os << "\t" << api.second << "\n";
-      }
-      return os;
-    }
-
-    std::string Name() {return name;}
-
-    API get_api(std::string api_name) { return apis[api_name]; }
-
-    const std::map<std::string, API>& get_apis() { return apis; }
-
-  private:
-    std::string name;
-    std::map<std::string, API> apis;
-};
-
-json parse_config(std::string fname);
-ServiceConfig get_service_config(json global_config, std::string service_name);
-std::map<std::string, AddressInfo> get_address_map(json global_config);
 
 /* A simple async gRPC server that can run multiple threads. */
 class ServerImpl final {

@@ -3,6 +3,7 @@
  */
 
 #include "hindsightgrpc/server.h"
+#include "hindsightgrpc/topology.h"
 #include <map>
 #include <argp.h>
 
