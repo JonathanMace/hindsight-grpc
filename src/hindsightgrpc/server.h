@@ -63,7 +63,7 @@ struct AddressInfo {
 /* A potential outgoing call to an api in a different service*/
 class Outcall {
   public:
-    Outcall(std::string service_name, std::string api_name, double probability) : service_name(service_name), api_name(api_name), probability(probability) {}
+    Outcall(std::string service_name, std::string api_name, int probability) : service_name(service_name), api_name(api_name), probability(probability) {}
     friend std::ostream& operator<<(std::ostream& os, const Outcall& outcall) {
       os << outcall.service_name << "," << outcall.api_name << "," << outcall.probability;
       return os;
@@ -72,11 +72,11 @@ class Outcall {
     std::string get_unique_name() { return service_name + ":" + api_name; }
     std::string get_service_name() { return service_name; }
     std::string get_api_name() { return api_name; }
-    double get_probability() { return probability; }
+    int get_probability() { return probability; }
   private:
     std::string service_name;
     std::string api_name;
-    double probability;
+    int probability;
 };
 
 /* An API provided by the service */

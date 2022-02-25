@@ -261,8 +261,7 @@ void Request::Proceed() {
     // Use the child-call services based on the API info in the ServiceConfig
     std::vector<Outcall> child_calls;
     for (auto child : api_info.children) {
-      int probability = int(child.get_probability() * 100);
-      if (rand() % 100 < probability) {
+      if (rand() % 100 < child.get_probability()) {
         std::string log_stmt = "Making child call to " + child.get_unique_name();
         HINDSIGHT_LOG(log_stmt.c_str());
         child_calls.push_back(child);
