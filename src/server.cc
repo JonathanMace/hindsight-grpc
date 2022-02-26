@@ -102,18 +102,13 @@ int main(int argc, char** argv) {
     arguments.addresses_filename = addresses_filename;
   }
 
-  /* Load the topology file and find the named service */
+  /* Load the topology file */
   if (arguments.topology_filename == NULL) {
     std::cerr << "Expected a topology file to be specified" << std::endl;
     return 0;
   }
   std::cout << "Loading topology from " << arguments.topology_filename << std::endl;
   json config = hindsightgrpc::parse_config(arguments.topology_filename);
-  hindsightgrpc::ServiceConfig service_config = hindsightgrpc::get_service_config(config, arguments.service_name);
-  if (service_config.Name() == "") {
-    std::cerr << "Unable to find service " << arguments.service_name << " in topology " << arguments.topology_filename << std::endl;
-    return 1; 
-  }
 
   /* Load the addresses */
   if (arguments.addresses_filename == NULL) {
@@ -123,7 +118,13 @@ int main(int argc, char** argv) {
   std::cout << "Loading addresses from " << arguments.addresses_filename << std::endl;
   json addr_config = hindsightgrpc::parse_config(arguments.addresses_filename);
   std::map<std::string, hindsightgrpc::AddressInfo> addresses = hindsightgrpc::get_address_map(addr_config);
-
+  
+  /* Find the named service */
+  hindsightgrpc::ServiceConfig service_config = hindsightgrpc::get_service_config(config, arguments.service_name, addresses);
+  if (service_config.Name() == "") {
+    std::cerr << "Unable to find service " << arguments.service_name << " in topology " << arguments.topology_filename << std::endl;
+    return 1; 
+  }
   /* Enable or disable hindsight globally */
   hindsightgrpc::set_hindsight_status(arguments.hindsight_enabled);
   std::string status = (arguments.hindsight_enabled) ? "enabled" : "disabled";

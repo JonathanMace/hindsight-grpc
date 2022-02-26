@@ -264,7 +264,7 @@ void Request::InvokeChildren(std::vector<Outcall> outcalls) {
   status_ = AWAITCHILDREN;
 
   for (auto outcall : outcalls) {
-    std::string address = handler_->server_->get_address(outcall.get_service_name());
+    std::string address = outcall.get_address();
     ChildClient* client = handler_->GetClient(address);
     outstanding_children++;
     client->Call(this, &outcall);

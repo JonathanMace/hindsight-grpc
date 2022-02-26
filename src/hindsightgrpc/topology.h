@@ -30,7 +30,7 @@ namespace hindsightgrpc {
   /* A potential outgoing call to an api in a different service*/
   class Outcall {
     public:
-      Outcall(std::string service_name, std::string api_name, int probability) : service_name(service_name), api_name(api_name), probability(probability) {}
+      Outcall(std::string service_name, std::string api_name, int probability, std::string server_addr) : service_name(service_name), api_name(api_name), probability(probability), server_addr(server_addr) {}
       friend std::ostream& operator<<(std::ostream& os, const Outcall& outcall) {
         os << outcall.service_name << "," << outcall.api_name << "," << outcall.probability;
         return os;
@@ -40,10 +40,12 @@ namespace hindsightgrpc {
       std::string get_service_name() { return service_name; }
       std::string get_api_name() { return api_name; }
       int get_probability() { return probability; }
+      std::string get_address() { return server_addr; }
     private:
       std::string service_name;
       std::string api_name;
       int probability;
+      std::string server_addr;
   };
 
   /* An API provided by the service */
@@ -90,7 +92,7 @@ namespace hindsightgrpc {
   };
 
   json parse_config(std::string fname);
-  ServiceConfig get_service_config(json global_config, std::string service_name);
+  ServiceConfig get_service_config(json global_config, std::string service_name, std::map<std::string, AddressInfo>& addresses);
   std::map<std::string, AddressInfo> get_address_map(json global_config);
 
 } // namespace hindsightgrpc

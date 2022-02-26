@@ -69,8 +69,6 @@ class ServerImpl final {
   /* Thread-safe access to RPC clients*/
   ChildClient* GetClient(std::string address);
 
-  std::string get_address(std::string service_name) { return addresses[service_name].get_connection_address(); }
-
  public:
   Greeter::AsyncService service_;
   std::atomic_bool alive;

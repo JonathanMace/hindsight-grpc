@@ -8,6 +8,7 @@
 
 #include <fstream>
 #include <iostream>
+#include <map>
 
 using json = nlohmann::json;
 
@@ -19,7 +20,7 @@ namespace hindsightgrpc {
         return j;
     }
 
-    ServiceConfig get_service_config(json global_config, std::string service_name) {
+    ServiceConfig get_service_config(json global_config, std::string service_name, std::map<std::string, AddressInfo>& addresses) {
         std::map<std::string, API> apis;
         bool found = false;
         for (auto it : global_config["services"]) {
@@ -27,8 +28,9 @@ namespace hindsightgrpc {
             for (auto ait : it["apis"]) {
                 std::vector<Outcall> children;
                 for (auto chit : ait["children"]) {
-                Outcall child = Outcall(chit["service"], chit["api"], chit["probability"]);
-                children.push_back(child);
+                    std::string service_name(chit["service"]);
+                    Outcall child = Outcall(chit["service"], chit["api"], chit["probability"], addresses[service_name].get_connection_address());
+                    children.push_back(child);
                 }
                 API api = API(ait["name"], ait["exec"], children);
                 apis[ait["name"]] = api;

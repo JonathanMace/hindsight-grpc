@@ -249,12 +249,6 @@ int main(int argc, char** argv) {
   }
   std::cout << "Loading topology from " << arguments.topology_filename << std::endl;
   json config = hindsightgrpc::parse_config(arguments.topology_filename);
-  hindsightgrpc::ServiceConfig service_config = hindsightgrpc::get_service_config(config, arguments.service_name);
-  if (service_config.Name() == "") {
-    std::cerr << "Unable to find service " << arguments.service_name << " in topology " << arguments.topology_filename << std::endl;
-    return 1; 
-  }
-
 
   /* Load the addresses */
   if (arguments.addresses_filename == NULL) {
@@ -264,6 +258,12 @@ int main(int argc, char** argv) {
   std::cout << "Loading addresses from " << arguments.addresses_filename << std::endl;
   json addr_config = hindsightgrpc::parse_config(arguments.addresses_filename);
   std::map<std::string, hindsightgrpc::AddressInfo> addresses = hindsightgrpc::get_address_map(addr_config);
+  
+  hindsightgrpc::ServiceConfig service_config = hindsightgrpc::get_service_config(config, arguments.service_name, addresses);
+  if (service_config.Name() == "") {
+    std::cerr << "Unable to find service " << arguments.service_name << " in topology " << arguments.topology_filename << std::endl;
+    return 1; 
+  }
   std::string connection_address = addresses[arguments.service_name].get_connection_address();
 
 
