@@ -221,12 +221,10 @@ void Request::Proceed() {
     std::vector<Outcall> child_calls;
     for (auto child : api_info.children) {
       if (rand() % 100 < child.get_probability()) {
-        std::string log_stmt = "Making child call to " + child.get_unique_name();
-        HINDSIGHT_LOG(log_stmt.c_str());
+        HINDSIGHT_LOG("Making child call to " + child.get_unique_name());
         child_calls.push_back(child);
       } else {
-        std::string log_stmt = "Not making child call to " + child.get_unique_name();
-        HINDSIGHT_LOG(log_stmt.c_str());
+        HINDSIGHT_LOG("Not making child call to " + child.get_unique_name());
       }
     }
     if (child_calls.size() > 0) {
