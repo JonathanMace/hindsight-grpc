@@ -210,15 +210,9 @@ void Request::Proceed(bool ok) {
     )
 
     API api_info = handler_->server_->config.get_api(request_.name());
-    // TODO: Process something for mid-point of the execution value (api_info.exec) of this API!
-    float* values = new float[10000];
+    MatrixConfig config = handler_->server_->config.get_matrix_config(request_.name());
 
-    float x = 5.0;
-    for (int i = 0; i < 100000; i++) {
-      values[i * 9999 % 10000] = (x *= 1.156);
-    }
-
-    delete values;
+    hindsightgrpc::matrix_multiply(config);
 
     handler_->PrepareNextRequest();
 

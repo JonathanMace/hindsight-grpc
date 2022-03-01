@@ -128,6 +128,7 @@ int main(int argc, char** argv) {
 
   /* Generate the matrix multiplication configs for the APIs */
   service_config.generate_matrix_configs();
+  service_config.print_matrix_configs();
 
   /* Enable or disable hindsight globally */
   hindsightgrpc::set_hindsight_status(arguments.hindsight_enabled);

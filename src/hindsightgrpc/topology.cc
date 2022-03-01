@@ -87,6 +87,7 @@ namespace hindsightgrpc {
         if (fin.is_open()) {
             std::vector<std::string> row;
             std::string line, word;
+            int count = 0;
             while(std::getline(fin, line)) {
                 row.clear();
 
@@ -95,11 +96,18 @@ namespace hindsightgrpc {
                     row.push_back(word);
                 }
 
+                if (count == 0) {
+                    // Ignore header row
+                    count += 1;
+                    continue;
+                }
+
                 int m = std::stoi(row[0]);
                 int n = std::stoi(row[1]);
                 int k = std::stoi(row[2]);
                 double val = std::stod(row[3]);
                 loaded_configs[val] = MatrixConfig(m, n, k);
+                count += 1;
             }
 
             for (auto it = apis.begin(); it != apis.end(); ++it) {

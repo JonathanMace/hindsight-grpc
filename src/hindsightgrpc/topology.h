@@ -97,6 +97,12 @@ namespace hindsightgrpc {
 
       MatrixConfig get_matrix_config(std::string api_name) { return api_matrix_configs[api_name]; }
 
+      void print_matrix_configs() {
+        for (auto it = api_matrix_configs.begin(); it != api_matrix_configs.end(); ++it) {
+          std::cout << "Config for api " << it->first << " is: (" << it->second.m_ << "," << it->second.n_ << "," << it->second.k_ << ")\n";
+        }
+      }
+
       void generate_matrix_configs();
 
     private:
