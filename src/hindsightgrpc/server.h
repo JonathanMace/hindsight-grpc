@@ -136,7 +136,7 @@ We'll assume that all of these void* pointers are instances of this
 Callback class.  We'll call the Proceed function */
 class Callback {
  public:
-  virtual void Proceed() = 0;
+  virtual void Proceed(bool ok) = 0;
   virtual ~Callback(){}
 };
 
@@ -146,9 +146,9 @@ class Request : public Callback {
   Request(ServerHandler* handler, int requestid);
   ~Request();
 
-  void Proceed();
+  void Proceed(bool ok);
   void InvokeChildren(std::vector<Outcall> calls);
-  void ChildResponseReceived(ChildCall* call);
+  void ChildResponseReceived(ChildCall* call, bool ok);
   void Complete();
 
  public:
@@ -184,7 +184,7 @@ class ChildCall : public Callback {
   void SendCall();
 
   // The callback invoked by gRPC when a response is received
-  void Proceed();
+  void Proceed(bool ok);
 
  private:
   // Server pieces

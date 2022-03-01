@@ -143,8 +143,7 @@ void ServerHandler::Run() {
     // The return value of Next should always be checked. This return value
     // tells us whether there is any kind of event or cq_ is shutting down.
     GPR_ASSERT(cq_->Next(&tag, &ok));
-    GPR_ASSERT(ok);
-    reinterpret_cast<Callback*>(tag)->Proceed();
+    reinterpret_cast<Callback*>(tag)->Proceed(ok);
     // static_cast<Callback*>(tag)->Proceed();
   }
   cq_->Shutdown();
@@ -171,18 +170,24 @@ Request::Request(ServerHandler* handler, int requestid) : handler_(handler),
     id(requestid), service_(&handler->server_->service_), responder_(&ctx_),
     status_(CREATE), outstanding_children(0) {
   // Invoke the serving logic right away.
-  Proceed();
+  Proceed(true);
 }
 
 Request::~Request() {}
 
-void Request::Proceed() {
+void Request::Proceed(bool ok) {
   if (status_ == CREATE) {
     status_ = PROCESS;
     service_->RequestSayHello(&ctx_, &request_, &responder_, handler_->cq_,
       handler_->cq_, this);
 
   } else if (status_ == PROCESS) {
+    if (!ok) {
+      // The completion queue is shutting down and we don't actually have a request
+      delete this;
+      return;
+    }
+
     /* This is the point where an RPC request has just been received */
     HINDSIGHT(  // The HINDSIGHT macro can be done better than this
       if (request_.has_hindsight()) {
@@ -242,9 +247,13 @@ void Request::Proceed() {
       hindsight_attach(&tracestate);
     )
 
-    HINDSIGHT_LOG("Rpc response send complete");
+    if (!ok) {
+      // We failed to send the response
+      HINDSIGHT_LOG("Unable to send RPC response");
 
-    GPR_ASSERT(status_ == FINISH);
+    } else {
+      HINDSIGHT_LOG("Rpc response send complete");
+    }
 
 
     HINDSIGHT_LOG("Request complete");
@@ -273,19 +282,25 @@ void Request::InvokeChildren(std::vector<Outcall> outcalls) {
   HINDSIGHT_LOG("Awaiting child responses");
 }
 
-void Request::ChildResponseReceived(ChildCall* call) {
+void Request::ChildResponseReceived(ChildCall* call, bool ok) {
   HINDSIGHT(
     hindsight_attach(&tracestate);
   )
 
-  HINDSIGHT_LOG("Child response received");
-
-  if (call->status.ok()) {
-    HINDSIGHT_LOG("Received");
-    HINDSIGHT_LOG(call->reply.message());
+  if (!ok) {
+    HINDSIGHT_LOG("Failed to invoke child");
   } else {
-    HINDSIGHT_LOG("RPC failed");
+    HINDSIGHT_LOG("Child response received");
+
+    if (call->status.ok()) {
+      HINDSIGHT_LOG("Received");
+      HINDSIGHT_LOG(call->reply.message());
+    } else {
+      HINDSIGHT_LOG("RPC failed");
+    }
   }
+
+  
   delete call;
 
   outstanding_children--;
@@ -361,8 +376,8 @@ void ChildCall::SendCall() {
 }
 
 // The callback invoked by gRPC when a response is received
-void ChildCall::Proceed()  {
-  parent_->ChildResponseReceived(this);
+void ChildCall::Proceed(bool ok)  {
+  parent_->ChildResponseReceived(this, ok);
 }
 
 }  // namespace hindsightgrpc
