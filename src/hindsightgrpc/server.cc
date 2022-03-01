@@ -3,11 +3,6 @@
  */
 
 #include "server.h"
-#include "topology.h"
-
-#include <grpc/support/log.h>
-#include <grpcpp/grpcpp.h>
-#include <json.hpp>
 
 #include <iostream>
 #include <fstream>
@@ -16,6 +11,12 @@
 #include <thread>
 #include <vector>
 #include <atomic>
+
+#include "topology.h"
+
+#include <grpc/support/log.h>
+#include <grpcpp/grpcpp.h>
+#include <json.hpp>
 
 extern "C" {
   #include "hindsight.h"
@@ -54,7 +55,8 @@ void set_hindsight_status(bool is_enabled) {
   hindsight_enabled = is_enabled;
 }
 
-ServerImpl::ServerImpl(ServiceConfig config, std::map<std::string, AddressInfo> addresses) : alive(true), clients(), config(config), addresses(addresses) {}
+ServerImpl::ServerImpl(ServiceConfig config, std::map<std::string, AddressInfo> addresses) :
+ alive(true), clients(), config(config), addresses(addresses) {}
 
 ServerImpl::~ServerImpl() {
   Shutdown();
@@ -95,7 +97,8 @@ void ServerImpl::Run(int nhandlers) {
   std::string local_address = "";
   HINDSIGHT(
     local_address = std::string(hindsight_get_local_address());
-    std::cout << "Using " << local_address << " for Hindsight breadcrumb" << std::endl;
+    std::cout << "Using " << local_address
+              << " for Hindsight breadcrumb" << std::endl;
   )
 
   // Start the handler threads
@@ -183,7 +186,8 @@ void Request::Proceed(bool ok) {
 
   } else if (status_ == PROCESS) {
     if (!ok) {
-      // The completion queue is shutting down and we don't actually have a request
+      // The completion queue is shutting down 
+      // and we don't actually have a request
       delete this;
       return;
     }
