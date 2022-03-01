@@ -14,17 +14,12 @@
 
 syntax = "proto3";
 
-option java_multiple_files = true;
-option java_package = "io.grpc.examples.helloworld";
-option java_outer_classname = "HelloWorldProto";
-option objc_class_prefix = "HLW";
-
-package helloworld;
+package hindsightgrpc;
 
 // The greeting service definition.
-service Greeter {
+service HindsightGRPC {
   // Sends a greeting
-  rpc SayHello (HelloRequest) returns (HelloReply) {}
+  rpc Exec (ExecRequest) returns (ExecReply) {}
 }
 
 message HindsightContext {
@@ -32,14 +27,14 @@ message HindsightContext {
   repeated string breadcrumb = 2;
 }
 
-// The request message containing the user's name.
-message HelloRequest {
-  string name = 1;
-  HindsightContext hindsight = 2;
+message ExecRequest {
+  string api = 1;
+  bool debug = 2;
+  string payload = 3;
+  HindsightContext hindsight = 4;
 }
 
-// The response message containing the greetings
-message HelloReply {
-  string message = 1;
+message ExecReply {
+  string payload = 1;
   HindsightContext hindsight = 2;
 }

@@ -29,7 +29,7 @@
 
 #include "hindsightgrpc/server.h"
 
-#include "helloworld.grpc.pb.h"
+#include "hindsightgrpc.grpc.pb.h"
 #include <argp.h>
 
 
@@ -40,16 +40,20 @@ static char doc[] = "A gRPC async client to the server.  The SERV argument speci
 static char args_doc[] = "SERV";
 
 static struct argp_option options[] = {
-  {"concurrency",  'c', "NUM",  0,  "The number of concurrent client threads to run.  Each thread has its own RPC client.  Default 10." },
-  {"requests",  'r', 0,  0,  "The number of concurrent outstanding requests per client.  Default 10." },
+  {"concurrency",  'c', "NUM",  0,  "The number of concurrent client threads to run.  Each thread has its own RPC client.  Default 1." },
+  {"requests",  'r', "NUM",  0,  "The number of concurrent outstanding requests per client.  Default 1." },
+  {"limit",  'l', "LIMIT",  0,  "The total number of requests to submit before exiting.  Set to 0 for no limit.  Default 0." },
+  {"debug",  'd', 0,  0,  "Print debug information on all servers.  If debug is enabled, the default value for limit will be set to 1." },
   {"topology", 't', "FILE", 0, "A topology file.  This is required.  See config/example_topology.json for an example." },
   {"addresses", 'a', "FILE", 0, "An addresses file.  This is required.  See config/example_addresses.json for an example." },
   { 0 }
 };
 
 struct arguments {
+  bool debug;
   int concurrency;
   int requests;
+  int limit;
   char* service_name;
   char* topology_filename;
   char* addresses_filename;
@@ -65,6 +69,12 @@ static error_t parse_opt (int key, char *arg, struct argp_state *state) {
       break;
     case 'r':
       arguments->requests = atoi(arg);
+      break;
+    case 'l':
+      arguments->limit = atoi(arg);
+      break;
+    case 'd':
+      arguments->debug = true;
       break;
     case 't':
       arguments->topology_filename = arg;
@@ -99,43 +109,40 @@ using grpc::ClientAsyncResponseReader;
 using grpc::ClientContext;
 using grpc::CompletionQueue;
 using grpc::Status;
-using helloworld::Greeter;
-using helloworld::HelloReply;
-using helloworld::HelloRequest;
+using hindsightgrpc::HindsightGRPC;
+using hindsightgrpc::ExecRequest;
+using hindsightgrpc::ExecReply;
 
+bool debug;
 std::atomic_uint64_t count;
+std::atomic_uint64_t max_requests;
 
-class GreeterClient {
+class HindsightGRPCClient {
  public:
   uint64_t trace_id_seed = 1000;
-  explicit GreeterClient(std::shared_ptr<Channel> channel, const std::map<std::string, hindsightgrpc::API> apis)
-      : stub_(Greeter::NewStub(channel)), apis_(apis) {}
+  explicit HindsightGRPCClient(std::shared_ptr<Channel> channel, const std::map<std::string, hindsightgrpc::API> apis)
+      : stub_(HindsightGRPC::NewStub(channel)), apis_(apis) {}
 
   // Assembles the client's payload and sends it to the server.
-  void SayHello(const std::string& api_name) {
+  void Exec(const std::string& api_name) {
     // Data we are sending to the server.
-    HelloRequest request;
-    request.set_name(api_name);
+    ExecRequest request;
+    request.set_api(api_name);
+    request.set_debug(debug);
     uint64_t trace_id = trace_id_seed++;
     request.mutable_hindsight()->set_trace_id(trace_id);
 
     // Call object to store rpc data
     AsyncClientCall* call = new AsyncClientCall;
 
-    // stub_->PrepareAsyncSayHello() creates an RPC object, returning
-    // an instance to store in "call" but does not actually start the RPC
-    // Because we are using the asynchronous API, we need to hold on to
-    // the "call" instance in order to get updates on the ongoing RPC.
+    // Create the RPC object, but don't actually send it yet
     call->response_reader =
-        stub_->PrepareAsyncSayHello(&call->context, request, &cq_);
+        stub_->PrepareAsyncExec(&call->context, request, &cq_);
 
     // StartCall initiates the RPC call
     call->response_reader->StartCall();
 
-    // Request that, upon completion of the RPC, "reply" be updated with the
-    // server's response; "status" with the indication of whether the operation
-    // was successful. Tag the request with the memory address of the call
-    // object.
+    // Register the call object to handle the RPC response
     call->response_reader->Finish(&call->reply, &call->status, (void*)call);
   }
 
@@ -152,29 +159,34 @@ class GreeterClient {
 
       // Verify that the request was completed successfully. Note that "ok"
       // corresponds solely to the request for updates introduced by Finish().
-      GPR_ASSERT(ok);
-
-
-      if (call->status.ok())
-        count++;
-      else
-        usleep(1000);
-
-      // Submit next call
-      std::string api_name = apis_.begin()->first;
-      SayHello(api_name);  // The actual RPC call!
-
+      if (!ok) {
+        std::cout << "Error in RPC CQ" << std::endl;
+        usleep(1000000);
+      } else if (!call->status.ok()) {
+        std::cout << "Call did not return OK status" << std::endl;
+        usleep(1000000);
+      }
+      count++;
 
       // Once we're complete, deallocate the call object.
       delete call;
+
+      // Submit next call
+      if (max_requests == 0 || count < max_requests) {
+        std::string api_name = apis_.begin()->first;
+        Exec(api_name);  // The actual RPC call!
+      } else {
+        return;
+      }
     }
+    std::cout << "Exiting" << std::endl;
   }
 
  private:
   // struct for keeping state and data information
   struct AsyncClientCall {
     // Container for the data we expect from the server.
-    HelloReply reply;
+    ExecReply reply;
 
     // Context for the client. It could be used to convey extra information to
     // the server and/or tweak certain RPC behaviors.
@@ -183,12 +195,12 @@ class GreeterClient {
     // Storage for the status of the RPC upon completion.
     Status status;
 
-    std::unique_ptr<ClientAsyncResponseReader<HelloReply>> response_reader;
+    std::unique_ptr<ClientAsyncResponseReader<ExecReply>> response_reader;
   };
 
   // Out of the passed in Channel comes the stub, stored here, our view of the
   // server's exposed services.
-  std::unique_ptr<Greeter::Stub> stub_;
+  std::unique_ptr<HindsightGRPC::Stub> stub_;
   const std::map<std::string, hindsightgrpc::API> apis_;
 
   // The producer-consumer queue we use to communicate asynchronously with the
@@ -200,10 +212,10 @@ uint64_t now() {
   return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
 }
 
-void printthread() {
+void printthread(std::atomic_bool* alive) {
   uint64_t next_print = now() + 1000;
-  while (true) {
-    while (now() < next_print) {
+  while (*alive) {
+    while (*alive && now() < next_print) {
       usleep(100000);
     }
     uint64_t current_time = now();
@@ -214,7 +226,6 @@ void printthread() {
     count -= current_count;
     std::cout << current_count << std::endl;
   }
-
 }
 
 int main(int argc, char** argv) {
@@ -222,8 +233,10 @@ int main(int argc, char** argv) {
   struct arguments arguments;
 
   /* Default values. */
-  arguments.concurrency = 10;
-  arguments.requests = 10;
+  arguments.concurrency = 1;
+  arguments.requests = 1;
+  arguments.debug = false;
+  arguments.limit = -1;
   arguments.service_name = NULL;
   arguments.topology_filename = NULL;
   arguments.addresses_filename = NULL;
@@ -266,32 +279,45 @@ int main(int argc, char** argv) {
   }
   std::string connection_address = addresses[arguments.service_name].get_connection_address();
 
+  // Now set up the client threads
+  debug = arguments.debug;
+  count = 0;
+  if (arguments.limit >= 0) {
+    max_requests = arguments.limit;
+  } else {
+    max_requests = debug ? 1 : 0;
+  }
+  std::atomic_bool alive{true};
 
   std::vector<std::thread> threads;
   const std::map<std::string, hindsightgrpc::API> apis = service_config.get_apis();
 
   for (int i = 0; i < arguments.concurrency; i++) {
-    GreeterClient* greeter = new GreeterClient(grpc::CreateChannel(
+    HindsightGRPCClient* client = new HindsightGRPCClient(grpc::CreateChannel(
         connection_address, grpc::InsecureChannelCredentials()), apis);
 
     // Spawn reader thread that loops indefinitely
-    threads.push_back(std::thread(&GreeterClient::AsyncCompleteRpc, greeter));
+    threads.push_back(std::thread(&HindsightGRPCClient::AsyncCompleteRpc, client));
 
     // Initiate the first REQUESTS calls
     for (int j = 0; j < arguments.requests; j++) {
       std::string api_name = apis.begin()->first;
-      greeter->SayHello(api_name);  // The actual RPC call!
+      client->Exec(api_name);  // The actual RPC call!
     }
 
   }
 
-  std::thread printer = std::thread(&printthread);
+  std::thread printer = std::thread(&printthread, &alive);
 
 
-  std::cout << "Press control-c to quit" << std::endl << std::endl;
+  if (max_requests == 0) {
+    std::cout << "Press control-c to quit" << std::endl << std::endl;
+  }
+  
   for (int i = 0; i < threads.size(); i++) {
     threads[i].join();
   }
+  alive = false;
   printer.join();
 
   return 0;

@@ -24,7 +24,7 @@ extern "C" {
   #include "hindsight.h"
 }
 
-#include "helloworld.grpc.pb.h"
+#include "hindsightgrpc.grpc.pb.h"
 
 #include "topology.h"
 
@@ -39,9 +39,9 @@ using grpc::ClientAsyncResponseReader;
 using grpc::ClientContext;
 using grpc::CompletionQueue;
 using grpc::Status;
-using helloworld::Greeter;
-using helloworld::HelloReply;
-using helloworld::HelloRequest;
+using hindsightgrpc::HindsightGRPC;
+using hindsightgrpc::ExecRequest;
+using hindsightgrpc::ExecReply;
 using json = nlohmann::json;
 
 namespace hindsightgrpc {
@@ -54,7 +54,7 @@ void set_hindsight_status(bool is_enabled);
 /* A simple async gRPC server that can run multiple threads. */
 class ServerImpl final {
  public:
-  ServerImpl(ServiceConfig config, std::map<std::string, AddressInfo> addresses);
+  ServerImpl(ServiceConfig config, std::map<std::string, AddressInfo> addresses, bool nocompute);
   ~ServerImpl();
 
   /* Runs the specified number of handler threads */
@@ -70,9 +70,12 @@ class ServerImpl final {
   ChildClient* GetClient(std::string address);
 
  public:
-  Greeter::AsyncService service_;
+  HindsightGRPC::AsyncService service_;
   std::atomic_bool alive;
   ServiceConfig config;
+
+  // An argument to ServerImpl, provided by the command-line --nocompute option.
+  const bool nocompute_;
 
  private:
   // Clients to other RPC servers
@@ -88,6 +91,7 @@ class ServerImpl final {
   // gRPC bits
   std::vector<std::unique_ptr<ServerCompletionQueue>> cqs;
   std::unique_ptr<Server> server_;
+
 };
 
 /* A handler thread of the server */
@@ -128,7 +132,7 @@ class ChildClient {
  public:
   std::string address;
   std::shared_ptr<Channel> channel;
-  std::unique_ptr<Greeter::Stub> stub;
+  std::unique_ptr<HindsightGRPC::Stub> stub;
 };
 
 /* gRPC's completion queue uses void* pointers for any events.
@@ -147,22 +151,22 @@ class Request : public Callback {
   ~Request();
 
   void Proceed(bool ok);
-  void InvokeChildren(std::vector<Outcall> calls);
+  void InvokeChildren(std::vector<Outcall*> calls);
   void ChildResponseReceived(ChildCall* call, bool ok);
   void Complete();
 
  public:
   int id;
   ServerHandler* handler_;
-  Greeter::AsyncService* service_;
+  HindsightGRPC::AsyncService* service_;
 
   // gRPC request and response
-  HelloRequest request_;
-  HelloReply reply_;
+  ExecRequest request_;
+  ExecReply reply_;
 
   // gRPC pieces about the request
   ServerContext ctx_;
-  ServerAsyncResponseWriter<HelloReply> responder_;
+  ServerAsyncResponseWriter<ExecReply> responder_;
 
   // Implemented as a state machine similar to the gRPC async example
   enum CallStatus { CREATE, PROCESS, AWAITCHILDREN, FINISH };
@@ -190,16 +194,18 @@ class ChildCall : public Callback {
   // Server pieces
   ChildClient* child_;
   Request* parent_;
-  Outcall* outcall_;
 
   // gRPC pieces
   ClientContext context;
-  std::unique_ptr<ClientAsyncResponseReader<HelloReply>> response_reader;
+  std::unique_ptr<ClientAsyncResponseReader<ExecReply>> response_reader;
 
  public:
   // gRPC reply
   Status status;
-  HelloReply reply;
+  ExecReply reply;
+
+  // Topology config
+  Outcall* outcall_;
 };
 
 

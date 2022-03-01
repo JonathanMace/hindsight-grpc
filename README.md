@@ -60,6 +60,8 @@ For example, the full command for the standalone server can alternately be speci
 ./server -t ../config/single_server_topology.json -a ../config/single_server_addresses.json --hindsight service1
 ```
 
+For more information about the topology and addresses file, see below.
+
 #### Server Command-Line Arguments
 
 Run `./server --help` for a full description of server arguments:
@@ -78,6 +80,10 @@ in the topology file and match the serv argument given to the hindsigt agent.
   -c, --concurrency=NUM      The server concurrency, ie the number of request
                              processing threads to run
   -h, --hindsight            Enable hindsight tracing
+  -n, --nocompute            Disables RPC computation, overriding the `exec`
+                             value from the topology file.  This makes all RPCs
+                             do no computation and return immediately.
+  
   -t, --topology=FILE        A topology file.  This is required.  See
                              config/example_topology.json for an example.
   -?, --help                 Give this help list
@@ -87,6 +93,8 @@ Mandatory or optional arguments to long options are also mandatory or optional
 for any corresponding short options.
 ```
 
+***Disabling Computation.***  Servers will perform some dummy computation according to the `exec` value specified in the topology file.  `exec` roughly corresponds to cpu-milliseconds.  When starting a server, you can use the `--nocompute` flag to disable the dummy computation entirely, making RPCs basic request-response.
+
 ### Running a Client
 
 To run a client to the standalone server, use the following command:
@@ -95,7 +103,7 @@ To run a client to the standalone server, use the following command:
 ./client standalone
 ```
 
-The client continuously submits requests and prints its throughput to the command line once per second.
+The client continuously submits requests and prints its throughput to the command line once per second.  You can use the `--limit` flag to only submit a fixed number of requests before exiting.  You can use the `--debug` flag to instruct all servers to print debug information for the request.
 
 As with the server, you can run a client to a more complicated topology by specifying a topology and addresses file
 
@@ -107,6 +115,8 @@ For example, the full command for the standalone client can alternately be speci
 ```
 ./client -t ../config/single_server_topology.json -a ../config/single_server_addresses.json service1
 ```
+
+***Printing debug info.*** If you run a client with the `--debug` flag, e.g. `./client --debug standalone` it will instruct all servers to print detailed information about this request.  
 
 #### Client Command-Line Arguments
 
@@ -121,9 +131,13 @@ from the topology file to connect to.To run a standalone client, simply run
   -a, --addresses=FILE       An addresses file.  This is required.  See
                              config/example_addresses.json for an example.
   -c, --concurrency=NUM      The number of concurrent client threads to run.
-                             Each thread has its own RPC client.  Default 10.
-  -r, --requests             The number of concurrent outstanding requests per
-                             client.  Default 10.
+                             Each thread has its own RPC client.  Default 1.
+  -d, --debug                Print debug information on all servers.  This will
+                             be spammy -- use in conjunction with --limit.
+  -l, --limit=LIMIT          The total number of requests to submit before
+                             exiting.  Set to 0 for no limit.  Default 0.
+  -r, --requests=NUM         The number of concurrent outstanding requests per
+                             client.  Default 1.
   -t, --topology=FILE        A topology file.  This is required.  See
                              config/example_topology.json for an example.
   -?, --help                 Give this help list
@@ -150,25 +164,15 @@ Then run a client:
 ```
 
 
-### Adjusting work per request
 
-Currently the RPC server does some calculations for each RPC request:
+### Explanation of topology file
 
-[src/hindsightgrpc/server.cc#L183-190](https://gitlab.mpi-sws.org/cld/tracing/hindsight-grpc/-/blob/main/src/hindsightgrpc/server.cc#L183-190)
+TODO
 
-```
-float* values = new float[10000];
-float x = 5.0;
-for (int i = 0; i < 100000; i++) {
-  values[i * 9999 % 10000] = (x *= 1.156);
-}
-```
+### Explanation of addresses file
 
-This is just an arbitrary computation.  Remove it to make RPCs really fast.
+TODO
 
-### Making child calls
+### Explanation of matrix_benchmarks
 
-We have currently implemented the ability to make child calls to other RPC servers, but this is not currently utilized.  Some placeholder code exists where this could be updated:
-
-[src/hindsightgrpc/server.cc#L195-209](https://gitlab.mpi-sws.org/cld/tracing/hindsight-grpc/-/blob/main/src/hindsightgrpc/server.cc#L195-209)
-In the above location (which is currently disabled because the if condition always evaluates to false), it would invoke some children.  This will change in future when the server is more configurable (e.g. using the Alibaba trace statistics).
+TODO

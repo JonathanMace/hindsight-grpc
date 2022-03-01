@@ -22,7 +22,7 @@ extern "C" {
   #include "hindsight.h"
 }
 
-#include "helloworld.grpc.pb.h"
+#include "hindsightgrpc.grpc.pb.h"
 
 using grpc::Server;
 using grpc::ServerAsyncResponseWriter;
@@ -35,9 +35,9 @@ using grpc::ClientAsyncResponseReader;
 using grpc::ClientContext;
 using grpc::CompletionQueue;
 using grpc::Status;
-using helloworld::Greeter;
-using helloworld::HelloReply;
-using helloworld::HelloRequest;
+using hindsightgrpc::HindsightGRPC;
+using hindsightgrpc::ExecRequest;
+using hindsightgrpc::ExecReply;
 using json = nlohmann::json;
 
 // Use to enable or disable hindsight
@@ -55,8 +55,8 @@ void set_hindsight_status(bool is_enabled) {
   hindsight_enabled = is_enabled;
 }
 
-ServerImpl::ServerImpl(ServiceConfig config, std::map<std::string, AddressInfo> addresses) :
- alive(true), clients(), config(config), addresses(addresses) {}
+ServerImpl::ServerImpl(ServiceConfig config, std::map<std::string, AddressInfo> addresses, bool nocompute) :
+ alive(true), clients(), config(config), addresses(addresses), nocompute_(nocompute) {}
 
 ServerImpl::~ServerImpl() {
   Shutdown();
@@ -181,7 +181,7 @@ Request::~Request() {}
 void Request::Proceed(bool ok) {
   if (status_ == CREATE) {
     status_ = PROCESS;
-    service_->RequestSayHello(&ctx_, &request_, &responder_, handler_->cq_,
+    service_->RequestExec(&ctx_, &request_, &responder_, handler_->cq_,
       handler_->cq_, this);
 
   } else if (status_ == PROCESS) {
@@ -190,6 +190,10 @@ void Request::Proceed(bool ok) {
       // and we don't actually have a request
       delete this;
       return;
+    }
+
+    if (request_.debug()) {
+      std::cout << "[DEBUG] Received:\n" << request_.DebugString() << "===" << std::endl;
     }
 
     /* This is the point where an RPC request has just been received */
@@ -213,19 +217,31 @@ void Request::Proceed(bool ok) {
       HINDSIGHT_LOG("Received new request");
     )
 
-    API api_info = handler_->server_->config.get_api(request_.name());
-    MatrixConfig config = handler_->server_->config.get_matrix_config(request_.name());
-
-    hindsightgrpc::matrix_multiply(config);
-
     handler_->PrepareNextRequest();
 
+    API& api_info = handler_->server_->config.get_api(request_.api());
+
+    if (request_.debug()) {
+      std::cout << "[DEBUG] Executing API\n" << api_info << "===" << std::endl;
+    }
+
+    // Computation can be disabled via the nocompute command line argument
+    if (!handler_->server_->nocompute_) {
+      MatrixConfig config = handler_->server_->config.get_matrix_config(request_.api());
+
+      if (request_.debug()) {
+        std::cout << "[DEBUG] Executing MatrixConfig " << config << std::endl;
+      }
+
+      hindsightgrpc::matrix_multiply(config);
+    }
+
     // Use the child-call services based on the API info in the ServiceConfig
-    std::vector<Outcall> child_calls;
-    for (auto child : api_info.children) {
+    std::vector<Outcall*> child_calls;
+    for (auto& child : api_info.children) {
       if (rand() % 100 < child.get_probability()) {
         HINDSIGHT_LOG("Making child call to " + child.get_unique_name());
-        child_calls.push_back(child);
+        child_calls.push_back(&child);
       } else {
         HINDSIGHT_LOG("Not making child call to " + child.get_unique_name());
       }
@@ -234,6 +250,11 @@ void Request::Proceed(bool ok) {
       InvokeChildren(child_calls);
     } else {
       Complete();
+    }
+
+
+    if (request_.debug()) {
+      std::cout << "[DEBUG] Finished Handling Request" << std::endl;
     }
 
     // Request still in progress, save its trace state
@@ -248,11 +269,18 @@ void Request::Proceed(bool ok) {
     if (!ok) {
       // We failed to send the response
       HINDSIGHT_LOG("Unable to send RPC response");
+      
+      if (request_.debug()) {
+        std::cout << "[DEBUG] RPC Response NOT ok\n";
+      }
 
     } else {
       HINDSIGHT_LOG("Rpc response send complete");
     }
 
+    if (request_.debug()) {
+      std::cout << "[DEBUG] Request complete\n";
+    }
 
     HINDSIGHT_LOG("Request complete");
     HINDSIGHT(
@@ -267,14 +295,14 @@ void Request::Proceed(bool ok) {
   }
 }
 
-void Request::InvokeChildren(std::vector<Outcall> outcalls) {
+void Request::InvokeChildren(std::vector<Outcall*> outcalls) {
   status_ = AWAITCHILDREN;
 
-  for (auto outcall : outcalls) {
-    std::string address = outcall.get_address();
+  for (auto& outcall : outcalls) {
+    std::string address = outcall->get_address();
     ChildClient* client = handler_->GetClient(address);
     outstanding_children++;
-    client->Call(this, &outcall);
+    client->Call(this, outcall);
   }
 
   HINDSIGHT_LOG("Awaiting child responses");
@@ -287,14 +315,27 @@ void Request::ChildResponseReceived(ChildCall* call, bool ok) {
 
   if (!ok) {
     HINDSIGHT_LOG("Failed to invoke child");
+
+    if (request_.debug()) {
+      std::cout << "[DEBUG] Failed to invoke child " << *call->outcall_ << std::endl;
+    }
   } else {
     HINDSIGHT_LOG("Child response received");
 
     if (call->status.ok()) {
       HINDSIGHT_LOG("Received");
-      HINDSIGHT_LOG(call->reply.message());
+      HINDSIGHT_LOG(call->reply.payload());
+
+      if (request_.debug()) {
+        std::cout << "[DEBUG] Child response received from " << *call->outcall_ << std::endl;
+        std::cout << "[DEBUG] Child response payload: " << call->reply.payload() << std::endl;
+      }
     } else {
       HINDSIGHT_LOG("RPC failed");
+
+      if (request_.debug()) {
+        std::cout << "[DEBUG] Child RPC failed " << *call->outcall_ << std::endl;
+      }
     }
   }
 
@@ -318,7 +359,7 @@ void Request::Complete() {
 
   // The actual processing.
   std::string prefix("Hello ");
-  reply_.set_message(prefix + request_.name());
+  reply_.set_payload(prefix + request_.api());
 
   HINDSIGHT(
     reply_.mutable_hindsight()->set_trace_id(hindsight_get_traceid());
@@ -336,7 +377,7 @@ void Request::Complete() {
 
 ChildClient::ChildClient(std::string address) : address(address),
   channel(grpc::CreateChannel(address, grpc::InsecureChannelCredentials())),
-  stub(Greeter::NewStub(channel)) {}
+  stub(HindsightGRPC::NewStub(channel)) {}
 
 ChildClient::~ChildClient() {}
 
@@ -355,9 +396,15 @@ ChildCall::~ChildCall() {}
 void ChildCall::SendCall() {
   HINDSIGHT_LOG("Sending child rpc call");
 
+  if (parent_->request_.debug()) {
+    std::cout << "[DEBUG] Making Child RPC call to " << outcall_ << " " << *outcall_ << std::endl;
+  }
+
   // Create the RPC request
-  HelloRequest request;
-  request.set_name(outcall_->get_api_name());
+  ExecRequest request;
+  request.set_api(outcall_->get_api_name());
+  request.set_payload("payload");
+  request.set_debug(parent_->request_.debug());
   HINDSIGHT(
     request.mutable_hindsight()->set_trace_id(hindsight_get_traceid());
     request.mutable_hindsight()->add_breadcrumb(
@@ -365,7 +412,7 @@ void ChildCall::SendCall() {
   )
 
   // Start the call using the parent request's completion queue
-  response_reader = child_->stub->PrepareAsyncSayHello(&context, request,
+  response_reader = child_->stub->PrepareAsyncExec(&context, request,
     parent_->handler_->cq_);
   response_reader->StartCall();
 
