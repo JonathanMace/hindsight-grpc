@@ -2,13 +2,14 @@
  * Copyright 2022 Max Planck Institute for Software Systems *
  */
 
-#include "topology.h"
-
-#include <json.hpp>
-
 #include <fstream>
 #include <iostream>
 #include <map>
+#include <string>
+
+#include "topology.h"
+
+#include <json.hpp>
 
 using json = nlohmann::json;
 
@@ -20,7 +21,10 @@ namespace hindsightgrpc {
         return j;
     }
 
-    ServiceConfig get_service_config(json global_config, std::string service_name, std::map<std::string, AddressInfo>& addresses) {
+    ServiceConfig get_service_config(
+        json global_config,
+        std::string service_name,
+        std::map<std::string, AddressInfo>& addresses) {
         std::map<std::string, API> apis;
         bool found = false;
         for (auto it : global_config["services"]) {
@@ -29,7 +33,10 @@ namespace hindsightgrpc {
                 std::vector<Outcall> children;
                 for (auto chit : ait["children"]) {
                     std::string service_name(chit["service"]);
-                    Outcall child = Outcall(chit["service"], chit["api"], chit["probability"], addresses[service_name].get_connection_address());
+                    Outcall child = Outcall(chit["service"],
+                                            chit["api"],
+                                            chit["probability"],
+                            addresses[service_name].get_connection_address());
                     children.push_back(child);
                 }
                 API api = API(ait["name"], ait["exec"], children);
@@ -50,9 +57,13 @@ namespace hindsightgrpc {
         std::map<std::string, AddressInfo> addresses;
 
         for (auto it : global_config["addresses"]) {
-            addresses[it["name"]] = AddressInfo(it["name"], it["port"], it["deploy_addr"], it["hostname"], it["agent_port"]);
+            addresses[it["name"]] = AddressInfo(it["name"],
+                                                it["port"],
+                                                it["deploy_addr"],
+                                                it["hostname"],
+                                                it["agent_port"]);
         }
 
         return addresses;
     }
-}
+}  // namespace hindsightgrpc
