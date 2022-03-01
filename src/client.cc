@@ -1,0 +1,298 @@
+/*
+ *
+ * Copyright 2015 gRPC authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ *
+ */
+
+#include <iostream>
+#include <memory>
+#include <string>
+#include <thread>
+#include <atomic>
+#include <chrono>
+#include <map>
+
+#include <grpc/support/log.h>
+#include <grpcpp/grpcpp.h>
+
+#include "hindsightgrpc/server.h"
+
+#include "helloworld.grpc.pb.h"
+#include <argp.h>
+
+
+const char *program_version = "client 1.0";
+const char *program_bug_address = "<cld-science@mpi-sws.org>";
+static char doc[] = "A gRPC async client to the server.  The SERV argument specifies which server from the topology file to connect to."
+                    "To run a standalone client, simply run ./server standalone";
+static char args_doc[] = "SERV";
+
+static struct argp_option options[] = {
+  {"concurrency",  'c', "NUM",  0,  "The number of concurrent client threads to run.  Each thread has its own RPC client.  Default 10." },
+  {"requests",  'r', 0,  0,  "The number of concurrent outstanding requests per client.  Default 10." },
+  {"topology", 't', "FILE", 0, "A topology file.  This is required.  See config/example_topology.json for an example." },
+  {"addresses", 'a', "FILE", 0, "An addresses file.  This is required.  See config/example_addresses.json for an example." },
+  { 0 }
+};
+
+struct arguments {
+  int concurrency;
+  int requests;
+  char* service_name;
+  char* topology_filename;
+  char* addresses_filename;
+};
+
+static error_t parse_opt (int key, char *arg, struct argp_state *state) {
+  struct arguments *arguments = (struct arguments*) state->input;
+
+  switch (key)
+    {
+    case 'c':
+      arguments->concurrency = atoi(arg);
+      break;
+    case 'r':
+      arguments->requests = atoi(arg);
+      break;
+    case 't':
+      arguments->topology_filename = arg;
+      break;
+    case 'a':
+      arguments->addresses_filename = arg;
+      break;
+    case ARGP_KEY_ARG:
+      if (state->arg_num >= 1)
+        /* Too many arguments. */
+        argp_usage (state);
+
+      arguments->service_name = arg;
+      break;
+
+    case ARGP_KEY_END:
+      if (state->arg_num < 1)
+        /* Not enough arguments. */
+        argp_usage (state);
+      break;
+
+    default:
+      return ARGP_ERR_UNKNOWN;
+    }
+  return 0;
+}
+
+static struct argp argp = { options, parse_opt, args_doc, doc };
+
+using grpc::Channel;
+using grpc::ClientAsyncResponseReader;
+using grpc::ClientContext;
+using grpc::CompletionQueue;
+using grpc::Status;
+using helloworld::Greeter;
+using helloworld::HelloReply;
+using helloworld::HelloRequest;
+
+std::atomic_uint64_t count;
+
+class GreeterClient {
+ public:
+  uint64_t trace_id_seed = 1000;
+  explicit GreeterClient(std::shared_ptr<Channel> channel, const std::map<std::string, hindsightgrpc::API> apis)
+      : stub_(Greeter::NewStub(channel)), apis_(apis) {}
+
+  // Assembles the client's payload and sends it to the server.
+  void SayHello(const std::string& api_name) {
+    // Data we are sending to the server.
+    HelloRequest request;
+    request.set_name(api_name);
+    uint64_t trace_id = trace_id_seed++;
+    request.mutable_hindsight()->set_trace_id(trace_id);
+
+    // Call object to store rpc data
+    AsyncClientCall* call = new AsyncClientCall;
+
+    // stub_->PrepareAsyncSayHello() creates an RPC object, returning
+    // an instance to store in "call" but does not actually start the RPC
+    // Because we are using the asynchronous API, we need to hold on to
+    // the "call" instance in order to get updates on the ongoing RPC.
+    call->response_reader =
+        stub_->PrepareAsyncSayHello(&call->context, request, &cq_);
+
+    // StartCall initiates the RPC call
+    call->response_reader->StartCall();
+
+    // Request that, upon completion of the RPC, "reply" be updated with the
+    // server's response; "status" with the indication of whether the operation
+    // was successful. Tag the request with the memory address of the call
+    // object.
+    call->response_reader->Finish(&call->reply, &call->status, (void*)call);
+  }
+
+  // Loop while listening for completed responses.
+  // Prints out the response from the server.
+  void AsyncCompleteRpc() {
+    void* got_tag;
+    bool ok = false;
+
+    // Block until the next result is available in the completion queue "cq".
+    while (cq_.Next(&got_tag, &ok)) {
+      // The tag in this example is the memory location of the call object
+      AsyncClientCall* call = static_cast<AsyncClientCall*>(got_tag);
+
+      // Verify that the request was completed successfully. Note that "ok"
+      // corresponds solely to the request for updates introduced by Finish().
+      GPR_ASSERT(ok);
+
+
+      if (call->status.ok())
+        count++;
+      else
+        usleep(1000);
+
+      // Submit next call
+      std::string api_name = apis_.begin()->first;
+      SayHello(api_name);  // The actual RPC call!
+
+
+      // Once we're complete, deallocate the call object.
+      delete call;
+    }
+  }
+
+ private:
+  // struct for keeping state and data information
+  struct AsyncClientCall {
+    // Container for the data we expect from the server.
+    HelloReply reply;
+
+    // Context for the client. It could be used to convey extra information to
+    // the server and/or tweak certain RPC behaviors.
+    ClientContext context;
+
+    // Storage for the status of the RPC upon completion.
+    Status status;
+
+    std::unique_ptr<ClientAsyncResponseReader<HelloReply>> response_reader;
+  };
+
+  // Out of the passed in Channel comes the stub, stored here, our view of the
+  // server's exposed services.
+  std::unique_ptr<Greeter::Stub> stub_;
+  const std::map<std::string, hindsightgrpc::API> apis_;
+
+  // The producer-consumer queue we use to communicate asynchronously with the
+  // gRPC runtime.
+  CompletionQueue cq_;
+};
+
+uint64_t now() {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+}
+
+void printthread() {
+  uint64_t next_print = now() + 1000;
+  while (true) {
+    while (now() < next_print) {
+      usleep(100000);
+    }
+    uint64_t current_time = now();
+    uint64_t duration = current_time - next_print;
+    next_print = current_time + 1000;
+
+    uint64_t current_count = count;
+    count -= current_count;
+    std::cout << current_count << std::endl;
+  }
+
+}
+
+int main(int argc, char** argv) {
+
+  struct arguments arguments;
+
+  /* Default values. */
+  arguments.concurrency = 10;
+  arguments.requests = 10;
+  arguments.service_name = NULL;
+  arguments.topology_filename = NULL;
+  arguments.addresses_filename = NULL;
+
+  /* Parse the arguments */
+  argp_parse (&argp, argc, argv, 0, 0, &arguments);
+
+  /* If 'standalone' is specified as the service name, it is a special case */
+  if (strcmp(arguments.service_name, "standalone") == 0) {
+    std::cout << "Using the built-in standalone configuration" << std::endl;
+    char service_name[] = "service1";
+    char topology_filename[] = "../config/single_server_topology.json";
+    char addresses_filename[] = "../config/single_server_addresses.json";
+    arguments.service_name = service_name;
+    arguments.topology_filename = topology_filename;
+    arguments.addresses_filename = addresses_filename;
+  }
+
+  /* Load the topology file and find the named service */
+  if (arguments.topology_filename == NULL) {
+    std::cerr << "Expected a topology file to be specified" << std::endl;
+    return 0;
+  }
+  std::cout << "Loading topology from " << arguments.topology_filename << std::endl;
+  json config = hindsightgrpc::parse_config(arguments.topology_filename);
+
+  /* Load the addresses */
+  if (arguments.addresses_filename == NULL) {
+    std::cerr << "Expected an addresses file to be specified" << std::endl;
+    return 0;
+  }
+  std::cout << "Loading addresses from " << arguments.addresses_filename << std::endl;
+  json addr_config = hindsightgrpc::parse_config(arguments.addresses_filename);
+  std::map<std::string, hindsightgrpc::AddressInfo> addresses = hindsightgrpc::get_address_map(addr_config);
+  
+  hindsightgrpc::ServiceConfig service_config = hindsightgrpc::get_service_config(config, arguments.service_name, addresses);
+  if (service_config.Name() == "") {
+    std::cerr << "Unable to find service " << arguments.service_name << " in topology " << arguments.topology_filename << std::endl;
+    return 1; 
+  }
+  std::string connection_address = addresses[arguments.service_name].get_connection_address();
+
+
+  std::vector<std::thread> threads;
+  const std::map<std::string, hindsightgrpc::API> apis = service_config.get_apis();
+
+  for (int i = 0; i < arguments.concurrency; i++) {
+    GreeterClient* greeter = new GreeterClient(grpc::CreateChannel(
+        connection_address, grpc::InsecureChannelCredentials()), apis);
+
+    // Spawn reader thread that loops indefinitely
+    threads.push_back(std::thread(&GreeterClient::AsyncCompleteRpc, greeter));
+
+    // Initiate the first REQUESTS calls
+    for (int j = 0; j < arguments.requests; j++) {
+      std::string api_name = apis.begin()->first;
+      greeter->SayHello(api_name);  // The actual RPC call!
+    }
+
+  }
+
+  std::thread printer = std::thread(&printthread);
+
+
+  std::cout << "Press control-c to quit" << std::endl << std::endl;
+  for (int i = 0; i < threads.size(); i++) {
+    threads[i].join();
+  }
+  printer.join();
+
+  return 0;
+}

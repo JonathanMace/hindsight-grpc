@@ -1,0 +1,62 @@
+{
+    "services" : [
+        {
+            "name": "service1",
+            "apis": [
+                {
+                    "name": "api1",
+                    "exec": 5,
+                    "children": [
+                        {
+                            "service": "service2",
+                            "api": "api1",
+                            "probability": 50
+                        },
+                        {
+                            "service": "service3",
+                            "api": "api1",
+                            "probability": 30
+                        }
+                    ]
+                },
+                {
+                    "name": "api2",
+                    "exec": 3,
+                    "children": [
+                        {
+                            "service": "service2",
+                            "api": "api1",
+                            "probability": 100
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "service2",
+            "apis": [
+                {
+                    "name": "api1",
+                    "exec": 7,
+                    "children": [
+                        {
+                            "service": "service3",
+                            "api": "api1",
+                            "probability": 10
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "name": "service3",
+            "apis": [
+                {
+                    "name": "api1",
+                    "exec": 4,
+                    "children": []
+                }
+            ]
+        }
+    ]
+}

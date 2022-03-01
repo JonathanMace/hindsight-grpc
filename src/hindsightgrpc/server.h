@@ -2,11 +2,13 @@
  * Copyright 2022 Max Planck Institute for Software Systems *
  */
 
+#pragma once
 #ifndef SRC_HINDSIGHTGRPC_SERVER_H_
 #define SRC_HINDSIGHTGRPC_SERVER_H_
 
 #include <grpc/support/log.h>
 #include <grpcpp/grpcpp.h>
+#include <json.hpp>
 
 #include <iostream>
 #include <memory>
@@ -22,9 +24,9 @@ extern "C" {
   #include "hindsight.h"
 }
 
-
-
 #include "helloworld.grpc.pb.h"
+
+#include "topology.h"
 
 using grpc::Server;
 using grpc::ServerAsyncResponseWriter;
@@ -40,16 +42,19 @@ using grpc::Status;
 using helloworld::Greeter;
 using helloworld::HelloReply;
 using helloworld::HelloRequest;
+using json = nlohmann::json;
 
 namespace hindsightgrpc {
 
 class ServerHandler;
 class ChildClient;
 
+void set_hindsight_status(bool is_enabled);
+
 /* A simple async gRPC server that can run multiple threads. */
 class ServerImpl final {
  public:
-  ServerImpl();
+  ServerImpl(ServiceConfig config, std::map<std::string, AddressInfo> addresses);
   ~ServerImpl();
 
   /* Runs the specified number of handler threads */
@@ -67,12 +72,14 @@ class ServerImpl final {
  public:
   Greeter::AsyncService service_;
   std::atomic_bool alive;
+  ServiceConfig config;
 
  private:
   // Clients to other RPC servers
   std::mutex clients_mutex;
   std::map<std::string, ChildClient*> clients;
 
+  std::map<std::string, AddressInfo> addresses;
 
   // Server multi-threading
   std::vector<std::thread> threads;
@@ -86,9 +93,9 @@ class ServerImpl final {
 /* A handler thread of the server */
 class ServerHandler {
  public:
-  ServerHandler(ServerImpl* server, int handlerid, ServerCompletionQueue* cq, std::string local_address) :
+  ServerHandler(ServerImpl* server, int handlerid, ServerCompletionQueue* cq, std::string local_address, ServiceConfig config) :
     server_(server), handlerid_(handlerid), cq_(cq), request_id_seed(0),
-    clients(), local_address(local_address) {}
+    clients(), local_address(local_address), config(config) {}
   ~ServerHandler() {}
 
   void Run();
@@ -98,6 +105,7 @@ class ServerHandler {
  private:
   int request_id_seed;
   std::map<std::string, ChildClient*> clients;
+  ServiceConfig config;
 
  public:
   ServerImpl* server_;
@@ -115,7 +123,7 @@ class ChildClient {
   explicit ChildClient(std::string address);
   ~ChildClient();
 
-  ChildCall* Call(Request* parent);
+  ChildCall* Call(Request* parent, Outcall* outcall);
 
  public:
   std::string address;
@@ -128,7 +136,7 @@ We'll assume that all of these void* pointers are instances of this
 Callback class.  We'll call the Proceed function */
 class Callback {
  public:
-  virtual void Proceed() = 0;
+  virtual void Proceed(bool ok) = 0;
   virtual ~Callback(){}
 };
 
@@ -138,9 +146,9 @@ class Request : public Callback {
   Request(ServerHandler* handler, int requestid);
   ~Request();
 
-  void Proceed();
-  void InvokeChildren(int nchildren);
-  void ChildResponseReceived(ChildCall* call);
+  void Proceed(bool ok);
+  void InvokeChildren(std::vector<Outcall> calls);
+  void ChildResponseReceived(ChildCall* call, bool ok);
   void Complete();
 
  public:
@@ -169,19 +177,20 @@ class Request : public Callback {
 // A call to another RPC server
 class ChildCall : public Callback {
  public:
-  ChildCall(ChildClient* child, Request* parent);
+  ChildCall(ChildClient* child, Request* parent, Outcall* outcall);
   ~ChildCall();
 
   // Initiates the call
   void SendCall();
 
   // The callback invoked by gRPC when a response is received
-  void Proceed();
+  void Proceed(bool ok);
 
  private:
   // Server pieces
   ChildClient* child_;
   Request* parent_;
+  Outcall* outcall_;
 
   // gRPC pieces
   ClientContext context;

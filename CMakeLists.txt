@@ -47,6 +47,9 @@ include_directories("${CMAKE_CURRENT_BINARY_DIR}")
 # Hindsight include
 include_directories(/usr/local/include/tracer/)
 
+# External includes
+include_directories(external)
+
 # Source directory
 file (GLOB CPP_FILES src/hindsightgrpc/*.cpp src/hindsightgrpc/*.cc src/hindsightgrpc/*.c) 
 file (GLOB H_FILES src/hindsightgrpc/*.h) 
@@ -65,7 +68,7 @@ target_link_libraries(hw_grpc_proto
 
 # Targets greeter_[async_](client|server)
 foreach(_target
-  greeter_async_client greeter_async_client2 server greeter_client)
+  client server)
   add_executable(${_target} "src/${_target}.cc" ${CPP_FILES})
   target_link_libraries(${_target}
     hw_grpc_proto
