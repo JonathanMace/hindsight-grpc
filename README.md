@@ -15,6 +15,45 @@ During gRPC installation, you should follow the instructions for installing gRPC
 
 ***Note:*** when I followed the default instructions on an MPI machine, everything worked *except* for installing zlib, which for some reason was ignoring the local directory installation flag.  If you encounter this problem it can be rectified by adding `-DgRPC_ZLIB_PROVIDER=package` to your cmake command, before building and installing.
 
+### OpenTelemetry
+
+To install opentelemetry, first we must install its own dependencies
+
+#### Googletest
+
+```
+git clone https://github.com/google/googletest.git -b release-1.11.0
+cd googletest
+mkdir build
+cd build
+cmake -DCMAKE_PREFIX_PATH=$CMAKE_INSTALL_PREFIX -DCMAKE_INSTALL_PREFIX=$CMAKE_INSTALL_PREFIX ..
+make -j
+make install
+```
+
+#### Google benchmark
+
+```
+git clone https://github.com/google/benchmark.git -b v1.6.1
+cd benchmark
+cmake -E make_directory "build"
+cmake -E chdir "build" cmake -DBENCHMARK_DOWNLOAD_DEPENDENCIES=on -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=$CMAKE_INSTALL_PREFIX -DCMAKE_INSTALL_PREFIX=$CMAKE_INSTALL_PREFIX -DBENCHMARK_ENABLE_GTEST_TESTS=OFF ../
+cmake --build "build" --config Release 
+cmake --build "build" --config Release --target install
+```
+
+#### Opentelemetry
+
+```
+git clone -b v1.2.0 --recurse-submodules  https://github.com/open-telemetry/opentelemetry-cpp
+cd opentelemetry-cpp
+mkdir build
+cd build
+cmake -DCMAKE_PREFIX_PATH=$CMAKE_INSTALL_PREFIX -DCMAKE_INSTALL_PREFIX=$CMAKE_INSTALL_PREFIX ..
+make
+make install
+```
+
 ### Hindsight
 
 Follow the instructions to build and install Hindsight https://gitlab.mpi-sws.org/cld/tracing/hindsight

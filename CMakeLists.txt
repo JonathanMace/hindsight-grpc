@@ -6,6 +6,10 @@ set (CMAKE_CXX_STANDARD 11)
 
 find_package(Threads REQUIRED)
 
+# find opentelemetry installation
+find_package(opentelemetry-cpp CONFIG REQUIRED)
+message(STATUS "Using opentelemetry-cpp ${OPENTELEMETRY_VERSION}")
+
 # Find Protobuf installation
 # Looks for protobuf-config.cmake file installed by Protobuf's cmake installation.
 set(protobuf_MODULE_COMPATIBLE TRUE)
