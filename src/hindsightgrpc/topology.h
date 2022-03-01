@@ -12,6 +12,8 @@
 #include <vector>
 #include <map>
 
+#include "work.h"
+
 using json = nlohmann::json;
 
 namespace hindsightgrpc {
@@ -68,14 +70,6 @@ namespace hindsightgrpc {
       int exec;
   };
 
-  /* Configuration for the matrix multiplication task */
-  struct MatrixConfig {
-    public:
-    MatrixConfig(int m, int n, int k) : m_(m), n_(n), k_(k) {}
-    MatrixConfig() : m_(50), n_(50), k_(50){}
-    int m_, n_, k_;
-  };
-
   /* A service config*/
   class ServiceConfig {
     public:
@@ -111,7 +105,6 @@ namespace hindsightgrpc {
       std::map<std::string, MatrixConfig> api_matrix_configs;
   };
 
-  void matrix_multiply(const MatrixConfig& config);
   json parse_config(std::string fname);
   ServiceConfig get_service_config(json global_config, std::string service_name, std::map<std::string, AddressInfo>& addresses);
   std::map<std::string, AddressInfo> get_address_map(json global_config);
