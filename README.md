@@ -133,6 +133,22 @@ Mandatory or optional arguments to long options are also mandatory or optional
 for any corresponding short options.
 ```
 
+#### Running multiple servers
+
+To run a slightly more complicated topology, you can run the following on the same machine
+
+```
+./server --t ../config/example_topology.json  -a ../config/example_addresses.json service1
+./server --t ../config/example_topology.json  -a ../config/example_addresses.json service2
+./server --t ../config/example_topology.json  -a ../config/example_addresses.json service3
+``` 
+
+Then run a client:
+
+```
+./client --t ../config/example_topology.json  -a ../config/example_addresses.json service1
+```
+
 
 ### Adjusting work per request
 
