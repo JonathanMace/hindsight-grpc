@@ -23,23 +23,23 @@ set(_GRPC_GRPCPP gRPC::grpc++)
 set(_GRPC_CPP_PLUGIN_EXECUTABLE $<TARGET_FILE:gRPC::grpc_cpp_plugin>)
 
 # Proto file
-get_filename_component(hw_proto "proto/helloworld.proto" ABSOLUTE)
-get_filename_component(hw_proto_path "${hw_proto}" PATH)
+get_filename_component(hs_proto "proto/hindsightgrpc.proto" ABSOLUTE)
+get_filename_component(hs_proto_path "${hs_proto}" PATH)
 
 # Generated sources
-set(hw_proto_srcs "${CMAKE_CURRENT_BINARY_DIR}/helloworld.pb.cc")
-set(hw_proto_hdrs "${CMAKE_CURRENT_BINARY_DIR}/helloworld.pb.h")
-set(hw_grpc_srcs "${CMAKE_CURRENT_BINARY_DIR}/helloworld.grpc.pb.cc")
-set(hw_grpc_hdrs "${CMAKE_CURRENT_BINARY_DIR}/helloworld.grpc.pb.h")
+set(hs_proto_srcs "${CMAKE_CURRENT_BINARY_DIR}/hindsightgrpc.pb.cc")
+set(hs_proto_hdrs "${CMAKE_CURRENT_BINARY_DIR}/hindsightgrpc.pb.h")
+set(hs_grpc_srcs "${CMAKE_CURRENT_BINARY_DIR}/hindsightgrpc.grpc.pb.cc")
+set(hs_grpc_hdrs "${CMAKE_CURRENT_BINARY_DIR}/hindsightgrpc.grpc.pb.h")
 add_custom_command(
-      OUTPUT "${hw_proto_srcs}" "${hw_proto_hdrs}" "${hw_grpc_srcs}" "${hw_grpc_hdrs}"
+      OUTPUT "${hs_proto_srcs}" "${hs_proto_hdrs}" "${hs_grpc_srcs}" "${hs_grpc_hdrs}"
       COMMAND ${_PROTOBUF_PROTOC}
       ARGS --grpc_out "${CMAKE_CURRENT_BINARY_DIR}"
         --cpp_out "${CMAKE_CURRENT_BINARY_DIR}"
-        -I "${hw_proto_path}"
+        -I "${hs_proto_path}"
         --plugin=protoc-gen-grpc="${_GRPC_CPP_PLUGIN_EXECUTABLE}"
-        "${hw_proto}"
-      DEPENDS "${hw_proto}")
+        "${hs_proto}"
+      DEPENDS "${hs_proto}")
 
 # Include generated *.pb.h files
 include_directories("${CMAKE_CURRENT_BINARY_DIR}")
@@ -55,13 +55,13 @@ file (GLOB CPP_FILES src/hindsightgrpc/*.cpp src/hindsightgrpc/*.cc src/hindsigh
 file (GLOB H_FILES src/hindsightgrpc/*.h) 
 set (SOURCE_FILES ${CPP_FILES} ${H_FILES})
 
-# hw_grpc_proto
-add_library(hw_grpc_proto
-  ${hw_grpc_srcs}
-  ${hw_grpc_hdrs}
-  ${hw_proto_srcs}
-  ${hw_proto_hdrs})
-target_link_libraries(hw_grpc_proto
+# hs_grpc_proto
+add_library(hs_grpc_proto
+  ${hs_grpc_srcs}
+  ${hs_grpc_hdrs}
+  ${hs_proto_srcs}
+  ${hs_proto_hdrs})
+target_link_libraries(hs_grpc_proto
   ${_REFLECTION}
   ${_GRPC_GRPCPP}
   ${_PROTOBUF_LIBPROTOBUF})
@@ -71,7 +71,7 @@ foreach(_target
   client server)
   add_executable(${_target} "src/${_target}.cc" ${CPP_FILES})
   target_link_libraries(${_target}
-    hw_grpc_proto
+    hs_grpc_proto
     tracer
     ${_REFLECTION}
     ${_GRPC_GRPCPP}

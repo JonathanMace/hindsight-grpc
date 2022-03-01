@@ -24,6 +24,7 @@ static char args_doc[] = "SERV";
 static struct argp_option options[] = {
   {"concurrency",  'c', "NUM",  0,  "The server concurrency, ie the number of request processing threads to run" },
   {"hindsight",  'h', 0,  0,  "Enable hindsight tracing" },
+  {"nocompute",  'n', 0,  0,  "Disables RPC computation, overriding the `exec` value from the topology file.  This makes all RPCs do no computation and return immediately." },
   {"topology", 't', "FILE", 0, "A topology file.  This is required.  See config/example_topology.json for an example." },
   {"addresses", 'a', "FILE", 0, "An addresses file.  This is required.  See config/example_addresses.json for an example." },
   { 0 }
@@ -31,6 +32,7 @@ static struct argp_option options[] = {
 
 struct arguments {
   bool hindsight_enabled;
+  bool nocompute;
   int server_threads;
   char* service_name;
   char* topology_filename;
@@ -47,6 +49,9 @@ static error_t parse_opt (int key, char *arg, struct argp_state *state) {
       break;
     case 'h':
       arguments->hindsight_enabled = true;
+      break;
+    case 'n':
+      arguments->nocompute = true;
       break;
     case 't':
       arguments->topology_filename = arg;
@@ -83,6 +88,7 @@ int main(int argc, char** argv) {
 
   /* Default values. */
   arguments.hindsight_enabled = false;
+  arguments.nocompute = false;
   arguments.server_threads = 1;
   arguments.service_name = NULL;
   arguments.topology_filename = NULL;
@@ -136,7 +142,7 @@ int main(int argc, char** argv) {
   std::cout << "Hindsight is " << status << std::endl;
 
   // Start the server
-  hindsightgrpc::ServerImpl server(service_config, addresses);
+  hindsightgrpc::ServerImpl server(service_config, addresses, arguments.nocompute);
   server.Run(arguments.server_threads);
   server.Join();
 

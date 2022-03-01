@@ -83,13 +83,13 @@ namespace hindsightgrpc {
         return os;
       }
 
-      std::string Name() {return name;}
+      std::string& Name() {return name;}
 
-      API get_api(std::string api_name) { return apis[api_name]; }
+      API& get_api(std::string api_name) { return apis[api_name]; }
 
       const std::map<std::string, API>& get_apis() { return apis; }
 
-      MatrixConfig get_matrix_config(std::string api_name) { return api_matrix_configs[api_name]; }
+      MatrixConfig& get_matrix_config(std::string api_name) { return api_matrix_configs[api_name]; }
 
       void print_matrix_configs() {
         for (auto it = api_matrix_configs.begin(); it != api_matrix_configs.end(); ++it) {
