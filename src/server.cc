@@ -125,6 +125,10 @@ int main(int argc, char** argv) {
     std::cerr << "Unable to find service " << arguments.service_name << " in topology " << arguments.topology_filename << std::endl;
     return 1; 
   }
+
+  /* Generate the matrix multiplication configs for the APIs */
+  service_config.generate_matrix_configs();
+
   /* Enable or disable hindsight globally */
   hindsightgrpc::set_hindsight_status(arguments.hindsight_enabled);
   std::string status = (arguments.hindsight_enabled) ? "enabled" : "disabled";

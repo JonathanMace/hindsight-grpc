@@ -5,7 +5,7 @@
             "apis": [
                 {
                     "name": "api1",
-                    "exec": 5000,
+                    "exec": 5,
                     "children": [
                         {
                             "service": "service2",
@@ -21,7 +21,7 @@
                 },
                 {
                     "name": "api2",
-                    "exec": 3000,
+                    "exec": 3,
                     "children": [
                         {
                             "service": "service2",
@@ -37,7 +37,7 @@
             "apis": [
                 {
                     "name": "api1",
-                    "exec": 7000,
+                    "exec": 7,
                     "children": [
                         {
                             "service": "service3",
@@ -53,7 +53,7 @@
             "apis": [
                 {
                     "name": "api1",
-                    "exec": 4000,
+                    "exec": 4,
                     "children": []
                 }
             ]

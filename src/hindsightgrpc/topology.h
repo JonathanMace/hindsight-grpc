@@ -61,10 +61,19 @@ namespace hindsightgrpc {
         return os;  
       }
     
-      std::vector<Outcall> children; 
+      std::vector<Outcall> children;
+      int get_exec() { return exec;} 
     private:
       std::string name;
       int exec;
+  };
+
+  /* Configuration for the matrix multiplication task */
+  struct MatrixConfig {
+    public:
+    MatrixConfig(int m, int n, int k) : m_(m), n_(n), k_(k) {}
+    MatrixConfig() : m_(50), n_(50), k_(50){}
+    int m_, n_, k_;
   };
 
   /* A service config*/
@@ -86,11 +95,17 @@ namespace hindsightgrpc {
 
       const std::map<std::string, API>& get_apis() { return apis; }
 
+      MatrixConfig get_matrix_config(std::string api_name) { return api_matrix_configs[api_name]; }
+
+      void generate_matrix_configs();
+
     private:
       std::string name;
       std::map<std::string, API> apis;
+      std::map<std::string, MatrixConfig> api_matrix_configs;
   };
 
+  void matrix_multiply(const MatrixConfig& config);
   json parse_config(std::string fname);
   ServiceConfig get_service_config(json global_config, std::string service_name, std::map<std::string, AddressInfo>& addresses);
   std::map<std::string, AddressInfo> get_address_map(json global_config);

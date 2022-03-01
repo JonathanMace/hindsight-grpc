@@ -6,6 +6,8 @@
 #include <iostream>
 #include <map>
 #include <string>
+#include <limits>
+#include <cmath>
 
 #include "topology.h"
 
@@ -66,4 +68,57 @@ namespace hindsightgrpc {
 
         return addresses;
     }
+
+    void matrix_multiply(const MatrixConfig& config) {
+        double M1[config.m_][config.n_], M2[config.n_][config.k_], M3[config.m_][config.k_];
+
+        for (int i = 0; i < config.m_; ++i)
+            for (int j = 0; j < config.k_; ++j)
+                for (int k = 0; k < config.n_; ++k) {
+                    M3[i][j] += M1[i][k] * M2[k][j];
+                }
+    }
+
+    void ServiceConfig::generate_matrix_configs() {
+        // TODO: Possibly convert this into an option.
+        std::string fname("../config/matrix_benchmarks.csv");
+        std::fstream fin(fname, std::ios::in);
+        std::map<double, MatrixConfig> loaded_configs;
+        if (fin.is_open()) {
+            std::vector<std::string> row;
+            std::string line, word;
+            while(std::getline(fin, line)) {
+                row.clear();
+
+                std::stringstream str(line);
+                while(std::getline(str, word, ',')) {
+                    row.push_back(word);
+                }
+
+                int m = std::stoi(row[0]);
+                int n = std::stoi(row[1]);
+                int k = std::stoi(row[2]);
+                double val = std::stod(row[3]);
+                loaded_configs[val] = MatrixConfig(m, n, k);
+            }
+
+            for (auto it = apis.begin(); it != apis.end(); ++it) {
+                MatrixConfig config;
+                double target = (double) (it->second.get_exec());
+                double min_val = std::numeric_limits<double>::max();
+                for (auto val_it = loaded_configs.begin(); val_it != loaded_configs.end(); ++val_it) {
+                    double abs_value = std::abs(target - val_it->first);
+                    if (abs_value < min_val) {
+                        min_val = abs_value;
+                        config.m_ = val_it->second.m_;
+                        config.n_ = val_it->second.n_;
+                        config.k_ = val_it->second.k_;
+                    }
+                }
+                api_matrix_configs[it->first] = config;
+            }
+        }
+        // TODO: Handle the case when the file was not opened.
+    }
+
 }  // namespace hindsightgrpc
