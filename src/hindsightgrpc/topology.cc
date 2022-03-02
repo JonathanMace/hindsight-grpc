@@ -38,7 +38,8 @@ namespace hindsightgrpc {
                     Outcall child = Outcall(chit["service"],
                                             chit["api"],
                                             chit["probability"],
-                            addresses[service_name].get_connection_address());
+                            addresses[service_name].get_connection_address(),
+                            addresses[service_name].get_breadcrumb());
                     children.push_back(child);
                 }
                 API api = API(ait["name"], ait["exec"], children);

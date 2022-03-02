@@ -27,18 +27,20 @@ namespace hindsightgrpc {
       std::string name;
       std::string agent_port;
       std::string get_connection_address() { return hostname + ":" + port; }
+      std::string get_breadcrumb() { return hostname + ":" + agent_port; }
   };
 
   /* A potential outgoing call to an api in a different service*/
   class Outcall {
     public:
-      Outcall(std::string service_name, std::string api_name, int probability, std::string server_addr) : service_name(service_name), api_name(api_name), probability(probability), server_addr(server_addr) {}
+      Outcall(std::string service_name, std::string api_name, int probability, std::string server_addr, std::string breadcrumb) : service_name(service_name), api_name(api_name), probability(probability), server_addr(server_addr), breadcrumb(breadcrumb) {}
       friend std::ostream& operator<<(std::ostream& os, const Outcall& outcall) {
         os << outcall.service_name << "," << outcall.api_name << "," << outcall.probability;
         return os;
       }
 
       std::string get_unique_name() { return service_name + ":" + api_name; }
+      std::string get_breadcrumb() { return breadcrumb; }
       std::string get_service_name() { return service_name; }
       std::string get_api_name() { return api_name; }
       int get_probability() { return probability; }
@@ -48,6 +50,7 @@ namespace hindsightgrpc {
       std::string api_name;
       int probability;
       std::string server_addr;
+      std::string breadcrumb;
   };
 
   /* An API provided by the service */

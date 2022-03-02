@@ -26,7 +26,7 @@ git clone https://github.com/google/googletest.git -b release-1.11.0
 cd googletest
 mkdir build
 cd build
-cmake -DCMAKE_PREFIX_PATH=$CMAKE_INSTALL_PREFIX -DCMAKE_INSTALL_PREFIX=$CMAKE_INSTALL_PREFIX ..
+cmake -DCMAKE_PREFIX_PATH=$MY_INSTALL_DIR -DCMAKE_INSTALL_PREFIX=$MY_INSTALL_DIR ..
 make -j
 make install
 ```
@@ -37,7 +37,7 @@ make install
 git clone https://github.com/google/benchmark.git -b v1.6.1
 cd benchmark
 cmake -E make_directory "build"
-cmake -E chdir "build" cmake -DBENCHMARK_DOWNLOAD_DEPENDENCIES=on -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=$CMAKE_INSTALL_PREFIX -DCMAKE_INSTALL_PREFIX=$CMAKE_INSTALL_PREFIX -DBENCHMARK_ENABLE_GTEST_TESTS=OFF ../
+cmake -E chdir "build" cmake -DBENCHMARK_DOWNLOAD_DEPENDENCIES=on -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=$MY_INSTALL_DIR -DCMAKE_INSTALL_PREFIX=$MY_INSTALL_DIR -DBENCHMARK_ENABLE_GTEST_TESTS=OFF ../
 cmake --build "build" --config Release 
 cmake --build "build" --config Release --target install
 ```
@@ -49,7 +49,7 @@ git clone -b v1.2.0 --recurse-submodules  https://github.com/open-telemetry/open
 cd opentelemetry-cpp
 mkdir build
 cd build
-cmake -DCMAKE_PREFIX_PATH=$CMAKE_INSTALL_PREFIX -DCMAKE_INSTALL_PREFIX=$CMAKE_INSTALL_PREFIX ..
+cmake -DWITH_ABSEIL=ON -DCMAKE_PREFIX_PATH=$MY_INSTALL_DIR -DCMAKE_INSTALL_PREFIX=$MY_INSTALL_DIR ..
 make
 make install
 ```

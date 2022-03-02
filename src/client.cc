@@ -228,6 +228,10 @@ void printthread(std::atomic_bool* alive) {
   }
 }
 
+char standalone_service_name[] = "service1";
+char standalone_topology_filename[] = "../config/single_server_topology.json";
+char standalone_addresses_filename[] = "../config/single_server_addresses.json";
+
 int main(int argc, char** argv) {
 
   struct arguments arguments;
@@ -247,12 +251,9 @@ int main(int argc, char** argv) {
   /* If 'standalone' is specified as the service name, it is a special case */
   if (strcmp(arguments.service_name, "standalone") == 0) {
     std::cout << "Using the built-in standalone configuration" << std::endl;
-    char service_name[] = "service1";
-    char topology_filename[] = "../config/single_server_topology.json";
-    char addresses_filename[] = "../config/single_server_addresses.json";
-    arguments.service_name = service_name;
-    arguments.topology_filename = topology_filename;
-    arguments.addresses_filename = addresses_filename;
+    arguments.service_name = standalone_service_name;
+    arguments.topology_filename = standalone_topology_filename;
+    arguments.addresses_filename = standalone_addresses_filename;
   }
 
   /* Load the topology file and find the named service */
