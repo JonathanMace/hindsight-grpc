@@ -55,8 +55,8 @@ include_directories(/usr/local/include/tracer/)
 include_directories(external)
 
 # Source directory
-file (GLOB CPP_FILES src/hindsightgrpc/*.cpp src/hindsightgrpc/*.cc src/hindsightgrpc/*.c) 
-file (GLOB H_FILES src/hindsightgrpc/*.h) 
+file (GLOB CPP_FILES src/hindsightgrpc/*.cc src/tracing/*.cc) 
+file (GLOB H_FILES src/hindsightgrpc/*.h src/tracing/*.h) 
 set (SOURCE_FILES ${CPP_FILES} ${H_FILES})
 
 # hs_grpc_proto
@@ -74,9 +74,11 @@ target_link_libraries(hs_grpc_proto
 foreach(_target
   client server)
   add_executable(${_target} "src/${_target}.cc" ${CPP_FILES})
+  target_include_directories(${_target} PRIVATE ${OPENTELEMETRY_CPP_INCLUDE_DIRS})
   target_link_libraries(${_target}
     hs_grpc_proto
     tracer
+    ${OPENTELEMETRY_CPP_LIBRARIES}
     ${_REFLECTION}
     ${_GRPC_GRPCPP}
     ${_PROTOBUF_LIBPROTOBUF})

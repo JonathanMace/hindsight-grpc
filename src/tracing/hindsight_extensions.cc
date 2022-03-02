@@ -1,0 +1,198 @@
+#include "hindsight_extensions.h"
+
+#include <iostream>
+#include "opentelemetry/nostd/variant.h"
+
+extern "C" {
+  #include "hindsight.h"
+  #include "tracestate.h"
+  #include "common.h"
+  #include "trigger.h"
+  #include "breadcrumb.h"
+}
+
+namespace common    = opentelemetry::common;
+namespace nostd = opentelemetry::nostd;
+
+HindsightTraceState::HindsightTraceState(uint64_t trace_id) : ts({false}) {
+  tracestate_begin_with_sampling(&ts, mgr, trace_id, hindsight.config._head_sampling_threshold, hindsight.config._retroactive_sampling_threshold);
+  if (ts.head_sampled) {
+    triggers_fire(&hindsight.triggers, TRIGGER_ID_HEAD_BASED_SAMPLING, trace_id, trace_id);
+  }
+}
+
+HindsightTraceState::~HindsightTraceState() {
+  tracestate_end(&ts, mgr);
+}
+
+void HindsightTraceState::ReportBreadcrumb(std::string breadcrumb) {
+  // std::cout << "Reporting breadcrumb " << breadcrumb << std::endl;
+  breadcrumbs_add(&hindsight.breadcrumbs, ts.header.trace_id, breadcrumb.c_str());
+}
+
+bool HindsightTraceState::Recording() {
+  return ts.recording;
+}
+
+void HindsightTraceState::LogSpanStart(uint64_t span_id) {
+  Event e{EventType::kSpanStart, span_id, nanos(), 0};
+  WriteEvent(e);
+}
+
+void HindsightTraceState::LogSpanEnd(uint64_t span_id) {
+  Event e{EventType::kSpanEnd, span_id, nanos(), 0};
+  WriteEvent(e);
+}
+
+void HindsightTraceState::LogSpanName(uint64_t span_id, std::string name) {
+  Event e{EventType::kSpanName, span_id, 0, name.size()};
+  WriteEvent(e, (char*) name.c_str());
+}
+
+void HindsightTraceState::LogSpanParent(uint64_t span_id, uint64_t parent_id) {
+  Event e{EventType::kSpanParent, span_id, 0, sizeof(uint64_t)};
+  WriteEvent(e, (char*) &parent_id);
+}
+
+void HindsightTraceState::LogSpanAttribute(uint64_t span_id, std::string key, const common::AttributeValue &value) {
+  if (key == "Breadcrumb" && nostd::holds_alternative<nostd::string_view>(value)) {
+    const nostd::string_view &breadcrumb = nostd::get<nostd::string_view>(value);
+    char copy[breadcrumb.size()+1];
+    strcpy(copy, (char*) breadcrumb.data());
+    ReportBreadcrumb(std::string(copy, breadcrumb.size()));
+  }
+
+  Event ek{EventType::kAttributeKey, span_id, 0, key.size()};
+  WriteEvent(ek, (char*) key.c_str());
+
+  Event ev{EventType::kAttributeValue, span_id, 0, 0};
+  LogAttribute(ev, value);
+
+  // TODO: special case, if key is "breadcrumb" and value is a string, then 
+  // it's a forward breadcrumb and we should use the breadcrumb API
+}
+
+void HindsightTraceState::LogSpanEvent(uint64_t span_id, std::string name) {
+  Event e{EventType::kEvent, span_id, nanos(), name.size()};
+  WriteEvent(e, (char*) name.c_str());
+}
+
+void HindsightTraceState::LogSpanEventAttribute(uint64_t span_id, std::string key, const common::AttributeValue &value) {
+  Event ek{EventType::kEventAttributeKey, span_id, 0, key.size()};
+  WriteEvent(ek, (char*) key.c_str());
+
+  Event ev{EventType::kEventAttributeValue, span_id, 0, 0};
+  LogAttribute(ev, value);
+}
+
+void HindsightTraceState::LogSpanStatus(uint64_t span_id, int status, std::string description) {
+  Event es{EventType::kStatus, span_id, nanos(), sizeof(status)};
+  WriteEvent(es, (char*) &status);
+
+  Event ed{EventType::kStatusDescription, span_id, 0, description.size()};
+  WriteEvent(ed, (char*) description.c_str());
+}  
+
+void HindsightTraceState::LogSpanKind(uint64_t span_id, int spankind) {
+  Event e{EventType::kSpanKind, span_id, 0, sizeof(int)};
+  WriteEvent(e, (char*) &spankind);
+}
+
+void HindsightTraceState::LogTracer(uint64_t span_id, std::string tracer) {
+  Event e{EventType::kTracer, span_id, 0, tracer.size()};
+  WriteEvent(e, (char*) tracer.c_str());
+}  
+
+// OpenTelemetry uses a variant type for attribute values,
+// which means we have to handle all possible types
+void HindsightTraceState::LogAttribute(Event &e, const common::AttributeValue &value) {
+  if (nostd::holds_alternative<bool>(value)) {
+    const bool &v = nostd::get<bool>(value);
+    e.size = sizeof(bool);
+    WriteEvent(e, (char*) &v);
+  } else if (nostd::holds_alternative<int>(value)) {
+    const int &v = nostd::get<int>(value);
+    e.size = sizeof(int);
+    WriteEvent(e, (char*) &v);
+  } else if (nostd::holds_alternative<int64_t>(value)) {
+    const int64_t &v = nostd::get<int64_t>(value);
+    e.size = sizeof(int64_t);
+    WriteEvent(e, (char*) &v);
+  } else if (nostd::holds_alternative<unsigned int>(value)) {
+    const unsigned int &v = nostd::get<unsigned int>(value);
+    e.size = sizeof(unsigned int);
+    WriteEvent(e, (char*) &v);
+  } else if (nostd::holds_alternative<uint64_t>(value)) {
+    const uint64_t &v = nostd::get<uint64_t>(value);
+    e.size = sizeof(uint64_t);
+    WriteEvent(e, (char*) &v);
+  } else if (nostd::holds_alternative<double>(value)) {
+    const double &v = nostd::get<double>(value);
+    e.size = sizeof(double);
+    WriteEvent(e, (char*) &v);
+  } else if (nostd::holds_alternative<const char *>(value)) {
+    const char* v = nostd::get<const char *>(value);
+    std::string stringv = std::string(v);
+    e.size = stringv.size();
+    WriteEvent(e, (char*) v);
+  } else if (nostd::holds_alternative<nostd::string_view>(value)) {
+    const nostd::string_view &v = nostd::get<nostd::string_view>(value);
+    e.size = v.size();
+    WriteEvent(e, (char*) v.data());
+  } else if (nostd::holds_alternative<nostd::span<const uint8_t>>(value)) {
+    const nostd::span<const uint8_t> &v = nostd::get<nostd::span<const uint8_t>>(value);
+    e.size = v.size() * sizeof(const uint8_t);
+    WriteEvent(e, (char*) v.data());
+  } else if (nostd::holds_alternative<nostd::span<const bool>>(value)) {
+    const nostd::span<const bool> &v = nostd::get<nostd::span<const bool>>(value);
+    e.size = v.size() * sizeof(const bool);
+    WriteEvent(e, (char*) v.data());
+  } else if (nostd::holds_alternative<nostd::span<const int>>(value)) {
+    const nostd::span<const int> &v = nostd::get<nostd::span<const int>>(value);
+    e.size = v.size() * sizeof(const int);
+    WriteEvent(e, (char*) v.data());
+  } else if (nostd::holds_alternative<nostd::span<const int64_t>>(value)) {
+    const nostd::span<const int64_t> &v = nostd::get<nostd::span<const int64_t>>(value);
+    e.size = v.size() * sizeof(const int64_t);
+    WriteEvent(e, (char*) v.data());
+  } else if (nostd::holds_alternative<nostd::span<const unsigned int>>(value)) {
+    const nostd::span<const unsigned int> &v = nostd::get<nostd::span<const unsigned int>>(value);
+    e.size = v.size() * sizeof(const unsigned int);
+    WriteEvent(e, (char*) v.data());
+  } else if (nostd::holds_alternative<nostd::span<const uint64_t>>(value)) {
+    const nostd::span<const uint64_t> &v = nostd::get<nostd::span<const uint64_t>>(value);
+    e.size = v.size() * sizeof(const uint64_t);
+    WriteEvent(e, (char*) v.data());
+  } else if (nostd::holds_alternative<nostd::span<const double>>(value)) {
+    const nostd::span<const double> &v = nostd::get<nostd::span<const double>>(value);
+    e.size = v.size() * sizeof(const double);
+    WriteEvent(e, (char*) v.data());
+  } else if (nostd::holds_alternative<nostd::span<const nostd::string_view>>(value)) {
+    for (const auto &v : nostd::get<nostd::span<const nostd::string_view>>(value)) {
+      e.size = v.size();
+      WriteEvent(e, (char*) v.data());
+    }
+  }
+}
+
+// Write an event that has no payload
+void HindsightTraceState::WriteEvent(Event &e) {
+  char* eptr = (char*) &e;
+  size_t esz = sizeof(Event);
+
+  if (!tracestate_try_write(&ts, eptr, esz)) {
+    tracestate_write(&ts, mgr, eptr, esz);
+  }
+}
+
+// Write an event with a payload.  e.size must
+// be the payload size
+void HindsightTraceState::WriteEvent(Event &e, char* payload) {
+  WriteEvent(e);
+
+  if (e.size > 0) {
+    if (!tracestate_try_write(&ts, payload, e.size)) {
+      tracestate_write(&ts, mgr, payload, e.size);
+    }
+  }
+}

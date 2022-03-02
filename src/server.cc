@@ -4,6 +4,8 @@
 
 #include "hindsightgrpc/server.h"
 #include "hindsightgrpc/topology.h"
+#include "tracing/opentelemetry.h"
+#include "tracing/hindsight_opentelemetry.h"
 #include <map>
 #include <argp.h>
 
@@ -23,7 +25,9 @@ static char args_doc[] = "SERV";
 
 static struct argp_option options[] = {
   {"concurrency",  'c', "NUM",  0,  "The server concurrency, ie the number of request processing threads to run" },
-  {"hindsight",  'h', 0,  0,  "Enable hindsight tracing" },
+  {"hindsight",  'h', 0,  0,  "Enable hindsight tracing.  Cannot be used in conjunction with --stdout or --jaeger" },
+  {"stdout",  's', 0,  0,  "Enable stdout tracing.  Prints spans to stdout.  Cannot be used in conjunction with --hindsight or --jaeger" },
+  {"jaeger",  'j', 0,  0,  "Enable jaeger tracing.  Cannot be used in conjunction with --hindsight or --stdout" },
   {"nocompute",  'n', 0,  0,  "Disables RPC computation, overriding the `exec` value from the topology file.  This makes all RPCs do no computation and return immediately." },
   {"topology", 't', "FILE", 0, "A topology file.  This is required.  See config/example_topology.json for an example." },
   {"addresses", 'a', "FILE", 0, "An addresses file.  This is required.  See config/example_addresses.json for an example." },
@@ -32,6 +36,8 @@ static struct argp_option options[] = {
 
 struct arguments {
   bool hindsight_enabled;
+  bool stdout_enabled;
+  bool jaeger_enabled;
   bool nocompute;
   int server_threads;
   char* service_name;
@@ -49,6 +55,12 @@ static error_t parse_opt (int key, char *arg, struct argp_state *state) {
       break;
     case 'h':
       arguments->hindsight_enabled = true;
+      break;
+    case 's':
+      arguments->stdout_enabled = true;
+      break;
+    case 'j':
+      arguments->jaeger_enabled = true;
       break;
     case 'n':
       arguments->nocompute = true;
@@ -81,6 +93,9 @@ static error_t parse_opt (int key, char *arg, struct argp_state *state) {
 
 static struct argp argp = { options, parse_opt, args_doc, doc };
 
+char standalone_service_name[] = "service1";
+char standalone_topology_filename[] = "../config/single_server_topology.json";
+char standalone_addresses_filename[] = "../config/single_server_addresses.json";
 
 int main(int argc, char** argv) {
 
@@ -88,6 +103,7 @@ int main(int argc, char** argv) {
 
   /* Default values. */
   arguments.hindsight_enabled = false;
+  arguments.stdout_enabled = false;
   arguments.nocompute = false;
   arguments.server_threads = 1;
   arguments.service_name = NULL;
@@ -100,12 +116,9 @@ int main(int argc, char** argv) {
   /* If 'standalone' is specified as the service name, it is a special case */
   if (strcmp(arguments.service_name, "standalone") == 0) {
     std::cout << "Using the built-in standalone configuration" << std::endl;
-    char service_name[] = "service1";
-    char topology_filename[] = "../config/single_server_topology.json";
-    char addresses_filename[] = "../config/single_server_addresses.json";
-    arguments.service_name = service_name;
-    arguments.topology_filename = topology_filename;
-    arguments.addresses_filename = addresses_filename;
+    arguments.service_name = standalone_service_name;
+    arguments.topology_filename = standalone_topology_filename;
+    arguments.addresses_filename = standalone_addresses_filename;
   }
 
   /* Load the topology file */
@@ -136,10 +149,25 @@ int main(int argc, char** argv) {
   service_config.generate_matrix_configs();
   service_config.print_matrix_configs();
 
-  /* Enable or disable hindsight globally */
-  hindsightgrpc::set_hindsight_status(arguments.hindsight_enabled);
-  std::string status = (arguments.hindsight_enabled) ? "enabled" : "disabled";
-  std::cout << "Hindsight is " << status << std::endl;
+  /* LEGACY: Enable or disable hindsight globally */
+  // hindsightgrpc::set_hindsight_status(arguments.hindsight_enabled);
+  // std::string status = (arguments.hindsight_enabled) ? "enabled" : "disabled";
+  // std::cout << "Hindsight is " << status << std::endl;
+
+  
+
+  /* Configure tracing */
+  if (arguments.hindsight_enabled) {
+    hindsightgrpc::AddressInfo info = addresses[arguments.service_name];
+    std::string breadcrumb = info.hostname + ":" + info.agent_port;
+    hindsightgrpc::initHindsightOpenTelemetry(std::string(arguments.service_name), breadcrumb);
+  } else if (arguments.stdout_enabled) {
+    hindsightgrpc::initStdoutOpenTelemetry();    
+  } else if (arguments.jaeger_enabled) {
+    hindsightgrpc::initJaegerOpenTelemetry("127.0.0.1", 6832);
+  } else {
+    hindsightgrpc::initNoopOpenTelemetry();
+  }
 
   // Start the server
   hindsightgrpc::ServerImpl server(service_config, addresses, arguments.nocompute);

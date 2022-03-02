@@ -22,7 +22,7 @@ namespace hindsightgrpc {
     }
   };
 
-  void matrix_multiply(const MatrixConfig& config);
+  double matrix_multiply(const MatrixConfig& config);
 } // namespace hindsightgrpc
 
 #endif  // SRC_HINDSIGHTGRPC_TOPOLOGY_H_

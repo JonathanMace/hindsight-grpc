@@ -25,8 +25,13 @@ extern "C" {
 }
 
 #include "hindsightgrpc.grpc.pb.h"
+#include "opentelemetry/trace/provider.h"
+#include "opentelemetry/trace/tracer.h"
+#include "opentelemetry/context/propagation/global_propagator.h"
+#include "opentelemetry/context/propagation/text_map_propagator.h"
 
 #include "topology.h"
+#include "../tracing/opentelemetry.h"
 
 using grpc::Server;
 using grpc::ServerAsyncResponseWriter;
@@ -43,6 +48,11 @@ using hindsightgrpc::HindsightGRPC;
 using hindsightgrpc::ExecRequest;
 using hindsightgrpc::ExecReply;
 using json = nlohmann::json;
+
+namespace nostd = opentelemetry::nostd;
+using opentelemetry::trace::Tracer;
+using opentelemetry::trace::Span;
+using opentelemetry::context::propagation::TextMapPropagator;
 
 namespace hindsightgrpc {
 
@@ -99,7 +109,10 @@ class ServerHandler {
  public:
   ServerHandler(ServerImpl* server, int handlerid, ServerCompletionQueue* cq, std::string local_address, ServiceConfig config) :
     server_(server), handlerid_(handlerid), cq_(cq), request_id_seed(0),
-    clients(), local_address(local_address), config(config) {}
+    clients(), local_address(local_address), config(config) {
+      tracer_ = opentelemetry::trace::Provider::GetTracerProvider()->GetTracer("hindsight");
+      propagator_ = opentelemetry::context::propagation::GlobalTextMapPropagator::GetGlobalPropagator();
+    }
   ~ServerHandler() {}
 
   void Run();
@@ -116,6 +129,10 @@ class ServerHandler {
   int handlerid_;
   std::string local_address;
   ServerCompletionQueue* cq_;
+
+  // OpenTelemetry stuff
+  nostd::shared_ptr<Tracer> tracer_;
+  nostd::shared_ptr<TextMapPropagator> propagator_;
 };
 
 class Request;
@@ -168,6 +185,9 @@ class Request : public Callback {
   ServerContext ctx_;
   ServerAsyncResponseWriter<ExecReply> responder_;
 
+  // OpenTelemetry
+  nostd::shared_ptr<Span> span_;
+
   // Implemented as a state machine similar to the gRPC async example
   enum CallStatus { CREATE, PROCESS, AWAITCHILDREN, FINISH };
   CallStatus status_;
@@ -206,6 +226,9 @@ class ChildCall : public Callback {
 
   // Topology config
   Outcall* outcall_;
+
+  // OpenTelemetry
+  nostd::shared_ptr<Span> span_;
 };
 
 
