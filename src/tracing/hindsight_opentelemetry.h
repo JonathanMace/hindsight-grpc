@@ -141,6 +141,11 @@ private:
 };
 
 /*
+Initializes Hindsight
+*/
+void initHindsight(std::string service_name, std::string breadcrumb);
+
+/*
 Initializes OpenTelemetry to use the Hindsight tracer
 */
 void initHindsightOpenTelemetry(std::string service_name, std::string breadcrumb);

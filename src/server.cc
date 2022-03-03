@@ -25,9 +25,7 @@ static char args_doc[] = "SERV";
 
 static struct argp_option options[] = {
   {"concurrency",  'c', "NUM",  0,  "The server concurrency, ie the number of request processing threads to run" },
-  {"hindsight",  'h', 0,  0,  "Enable hindsight tracing.  Cannot be used in conjunction with --stdout or --jaeger" },
-  {"stdout",  's', 0,  0,  "Enable stdout tracing.  Prints spans to stdout.  Cannot be used in conjunction with --hindsight or --jaeger" },
-  {"jaeger",  'j', 0,  0,  "Enable jaeger tracing.  Cannot be used in conjunction with --hindsight or --stdout" },
+  {"tracing",  'x', "TRACER",  0,  "Tracing to use, optional.  One of: none, hindsight, ot-hindsight, ot-jaeger, ot-stdout, ot-noop.  none disables all tracing.  hindsight uses direct hindsight instrumentation.  ot- prefixed values use opentelemetry instrumentation." },
   {"nocompute",  'n', 0,  0,  "Disables RPC computation, overriding the `exec` value from the topology file.  This makes all RPCs do no computation and return immediately." },
   {"topology", 't', "FILE", 0, "A topology file.  This is required.  See config/example_topology.json for an example." },
   {"addresses", 'a', "FILE", 0, "An addresses file.  This is required.  See config/example_addresses.json for an example." },
@@ -35,9 +33,7 @@ static struct argp_option options[] = {
 };
 
 struct arguments {
-  bool hindsight_enabled;
-  bool stdout_enabled;
-  bool jaeger_enabled;
+  std::string tracing;
   bool nocompute;
   int server_threads;
   char* service_name;
@@ -53,14 +49,8 @@ static error_t parse_opt (int key, char *arg, struct argp_state *state) {
     case 'c':
       arguments->server_threads = atoi(arg);
       break;
-    case 'h':
-      arguments->hindsight_enabled = true;
-      break;
-    case 's':
-      arguments->stdout_enabled = true;
-      break;
-    case 'j':
-      arguments->jaeger_enabled = true;
+    case 'x':
+      arguments->tracing = std::string(arg);
       break;
     case 'n':
       arguments->nocompute = true;
@@ -102,8 +92,7 @@ int main(int argc, char** argv) {
   struct arguments arguments;
 
   /* Default values. */
-  arguments.hindsight_enabled = false;
-  arguments.stdout_enabled = false;
+  arguments.tracing = "none";
   arguments.nocompute = false;
   arguments.server_threads = 1;
   arguments.service_name = NULL;
@@ -147,26 +136,56 @@ int main(int argc, char** argv) {
 
   /* Generate the matrix multiplication configs for the APIs */
   service_config.generate_matrix_configs();
-  service_config.print_matrix_configs();
-
-  /* LEGACY: Enable or disable hindsight globally */
-  // hindsightgrpc::set_hindsight_status(arguments.hindsight_enabled);
-  // std::string status = (arguments.hindsight_enabled) ? "enabled" : "disabled";
-  // std::cout << "Hindsight is " << status << std::endl;
-
-  
+  service_config.print_matrix_configs();  
 
   /* Configure tracing */
-  if (arguments.hindsight_enabled) {
+  if (arguments.tracing == "none") {
+    std::cout << "No tracing configured." << std::endl;
+    hindsightgrpc::set_hindsight_enabled(false);
+    hindsightgrpc::set_opentelemetry_enabled(false);
+
+  } else if (arguments.tracing == "hindsight") {
+    std::cout << "Using Hindsight tracing (without OpenTelemetry)." << std::endl;
+    hindsightgrpc::set_hindsight_enabled(true);
+    hindsightgrpc::set_opentelemetry_enabled(false);
+
+    hindsightgrpc::AddressInfo info = addresses[arguments.service_name];
+    std::string breadcrumb = info.hostname + ":" + info.agent_port;
+    hindsightgrpc::initHindsight(std::string(arguments.service_name), breadcrumb);
+
+  } else if (arguments.tracing == "ot-hindsight") {
+    std::cout << "Using Hindsight tracing with OpenTelemetry." << std::endl;
+    hindsightgrpc::set_hindsight_enabled(false);
+    hindsightgrpc::set_opentelemetry_enabled(true);
+
     hindsightgrpc::AddressInfo info = addresses[arguments.service_name];
     std::string breadcrumb = info.hostname + ":" + info.agent_port;
     hindsightgrpc::initHindsightOpenTelemetry(std::string(arguments.service_name), breadcrumb);
-  } else if (arguments.stdout_enabled) {
+
+  } else if (arguments.tracing == "ot-stdout") {
+    std::cout << "Using stdout tracing with OpenTelemetry." << std::endl;
+    hindsightgrpc::set_hindsight_enabled(false);
+    hindsightgrpc::set_opentelemetry_enabled(true);
+
     hindsightgrpc::initStdoutOpenTelemetry();    
-  } else if (arguments.jaeger_enabled) {
+
+  } else if (arguments.tracing == "ot-noop") {
+    std::cout << "Using OpenTelemetry with noop tracing." << std::endl;
+    hindsightgrpc::set_hindsight_enabled(false);
+    hindsightgrpc::set_opentelemetry_enabled(true);
+
+    hindsightgrpc::initNoopOpenTelemetry();    
+
+  } else if (arguments.tracing == "ot-jaeger") {
+    std::cout << "Using Jaeger tracing with OpenTelemetry." << std::endl;
+    hindsightgrpc::set_hindsight_enabled(false);
+    hindsightgrpc::set_opentelemetry_enabled(true);
+
+    // TODO -- zxie
     hindsightgrpc::initJaegerOpenTelemetry("127.0.0.1", 6832);
   } else {
-    hindsightgrpc::initNoopOpenTelemetry();
+    std::cout << "Unknown tracing type " << arguments.tracing << std::endl;
+    return 1;
   }
 
   // Start the server

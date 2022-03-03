@@ -32,11 +32,7 @@ using opentelemetry::trace::SpanContextKeyValueIterable;
 using opentelemetry::trace::StartSpanOptions;
 using opentelemetry::sdk::trace::RandomIdGenerator;
 
-/*
-Initializes OpenTelemetry to use the Hindsight tracer
-*/
-void initHindsightOpenTelemetry(std::string service_name, std::string breadcrumb) {
-  std::cout << "Initializing Hindsight OpenTelemetry" << std::endl;
+void initHindsight(std::string service_name, std::string breadcrumb) {
 
   // Manually set the breadcrumb in the hindsight config
   HindsightConfig cfg = hindsight_load_config(service_name.c_str());
@@ -44,6 +40,15 @@ void initHindsightOpenTelemetry(std::string service_name, std::string breadcrumb
   breadcrumb.copy(cfg.address, breadcrumb.size());
   cfg.address[breadcrumb.size()] = '\0';
   hindsight_init_with_config(service_name.c_str(), cfg);
+}
+
+/*
+Initializes OpenTelemetry to use the Hindsight tracer
+*/
+void initHindsightOpenTelemetry(std::string service_name, std::string breadcrumb) {
+  std::cout << "Initializing Hindsight OpenTelemetry" << std::endl;
+
+  initHindsight(service_name, breadcrumb);
   
   // Hindsight provides the tracer
   auto provider = nostd::shared_ptr<TracerProvider>(new HindsightTracerProvider());

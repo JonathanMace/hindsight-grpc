@@ -59,7 +59,11 @@ namespace hindsightgrpc {
 class ServerHandler;
 class ChildClient;
 
-void set_hindsight_status(bool is_enabled);
+// Used by command-line to set hindsight tracing on or off
+extern void set_hindsight_enabled(bool is_enabled);
+
+// Used by command-line to set opentelemetry on or off
+extern void set_opentelemetry_enabled(bool is_enabled);
 
 /* A simple async gRPC server that can run multiple threads. */
 class ServerImpl final {
@@ -127,12 +131,14 @@ class ServerHandler {
  public:
   ServerImpl* server_;
   int handlerid_;
-  std::string local_address;
   ServerCompletionQueue* cq_;
 
   // OpenTelemetry stuff
   nostd::shared_ptr<Tracer> tracer_;
   nostd::shared_ptr<TextMapPropagator> propagator_;
+
+  // Hindsight stuff
+  std::string local_address;
 };
 
 class Request;
@@ -186,7 +192,7 @@ class Request : public Callback {
   ServerAsyncResponseWriter<ExecReply> responder_;
 
   // OpenTelemetry
-  nostd::shared_ptr<Span> span_;
+  nostd::shared_ptr<Span> request_span; // The span representing the end-to-end RPC request
 
   // Implemented as a state machine similar to the gRPC async example
   enum CallStatus { CREATE, PROCESS, AWAITCHILDREN, FINISH };
@@ -228,7 +234,7 @@ class ChildCall : public Callback {
   Outcall* outcall_;
 
   // OpenTelemetry
-  nostd::shared_ptr<Span> span_;
+  nostd::shared_ptr<Span> childcall_span;
 };
 
 
