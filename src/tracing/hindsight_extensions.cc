@@ -11,10 +11,15 @@ extern "C" {
   #include "breadcrumb.h"
 }
 
+#define DEBUGHINDSIGHT(x) {}
+
 namespace common    = opentelemetry::common;
 namespace nostd = opentelemetry::nostd;
 
 HindsightTraceState::HindsightTraceState(uint64_t trace_id) : ts({false}), trace_id(trace_id) {
+  DEBUGHINDSIGHT(
+    std::cout << "New HindsightTraceState " << trace_id << std::endl;
+  )
   tracestate_begin_with_sampling(&ts, mgr, trace_id, hindsight.config._head_sampling_threshold, hindsight.config._retroactive_sampling_threshold);
   if (ts.head_sampled) {
     triggers_fire(&hindsight.triggers, TRIGGER_ID_HEAD_BASED_SAMPLING, trace_id, trace_id);
@@ -26,6 +31,9 @@ HindsightTraceState::~HindsightTraceState() {
 }
 
 void HindsightTraceState::ReportBreadcrumb(const std::string &breadcrumb) {
+  DEBUGHINDSIGHT(
+    std::cout << "ReportBreadcrumb " << breadcrumb << std::endl;
+  )
   // std::cout << "Reporting breadcrumb " << breadcrumb << std::endl;
   breadcrumbs_add(&hindsight.breadcrumbs, ts.header.trace_id, breadcrumb.c_str());
 }
@@ -35,26 +43,42 @@ bool HindsightTraceState::Recording() {
 }
 
 void HindsightTraceState::LogSpanStart(uint64_t span_id) {
+  DEBUGHINDSIGHT(
+    std::cout << "LogSpanStart " << span_id << std::endl;
+  )
   Event e{EventType::kSpanStart, span_id, nanos(), 0};
   WriteEvent(e);
 }
 
 void HindsightTraceState::LogSpanEnd(uint64_t span_id) {
+  DEBUGHINDSIGHT(
+    std::cout << "LogSpanEnd " << span_id << std::endl;
+  )
   Event e{EventType::kSpanEnd, span_id, nanos(), 0};
   WriteEvent(e);
 }
 
 void HindsightTraceState::LogSpanName(uint64_t span_id, const std::string &name) {
+  DEBUGHINDSIGHT(
+    std::cout << "LogSpanName " << span_id << " " << name << std::endl;
+  )
   Event e{EventType::kSpanName, span_id, 0, name.size()};
   WriteEvent(e, (char*) name.c_str());
 }
 
 void HindsightTraceState::LogSpanParent(uint64_t span_id, uint64_t parent_id) {
+  DEBUGHINDSIGHT(
+    std::cout << "LogSpanParent " << span_id << " " << parent_id << std::endl;
+  )
   Event e{EventType::kSpanParent, span_id, 0, sizeof(uint64_t)};
   WriteEvent(e, (char*) &parent_id);
 }
 
 void HindsightTraceState::LogSpanAttribute(uint64_t span_id, const std::string &key, const common::AttributeValue &value) {
+  DEBUGHINDSIGHT(
+    std::cout << "LogSpanAttribute " << span_id << " " << key << std::endl;
+  )
+
   if (key == "Breadcrumb" && nostd::holds_alternative<nostd::string_view>(value)) {
     const nostd::string_view &breadcrumb = nostd::get<nostd::string_view>(value);
     char copy[breadcrumb.size()+1];
@@ -70,11 +94,17 @@ void HindsightTraceState::LogSpanAttribute(uint64_t span_id, const std::string &
 }
 
 void HindsightTraceState::LogSpanEvent(uint64_t span_id, const std::string &name) {
+  DEBUGHINDSIGHT(
+    std::cout << "LogSpanEvent " << span_id << " " << name << std::endl;
+  )
   Event e{EventType::kEvent, span_id, nanos(), name.size()};
   WriteEvent(e, (char*) name.c_str());
 }
 
 void HindsightTraceState::LogSpanEventAttribute(uint64_t span_id, const std::string &key, const common::AttributeValue &value) {
+  DEBUGHINDSIGHT(
+    std::cout << "LogSpanEventAttribute " << span_id << " " << key << std::endl;
+  )
   Event ek{EventType::kEventAttributeKey, span_id, 0, key.size()};
   WriteEvent(ek, (char*) key.c_str());
 
@@ -83,6 +113,9 @@ void HindsightTraceState::LogSpanEventAttribute(uint64_t span_id, const std::str
 }
 
 void HindsightTraceState::LogSpanStatus(uint64_t span_id, int status, const std::string &description) {
+  DEBUGHINDSIGHT(
+    std::cout << "LogSpanStatus " << span_id << " " << status << " " << description << std::endl;
+  )
   Event es{EventType::kStatus, span_id, nanos(), sizeof(status)};
   WriteEvent(es, (char*) &status);
 
@@ -91,11 +124,17 @@ void HindsightTraceState::LogSpanStatus(uint64_t span_id, int status, const std:
 }  
 
 void HindsightTraceState::LogSpanKind(uint64_t span_id, int spankind) {
+  DEBUGHINDSIGHT(
+    std::cout << "LogSpanKind " << span_id << " " << spankind << std::endl;
+  )
   Event e{EventType::kSpanKind, span_id, 0, sizeof(int)};
   WriteEvent(e, (char*) &spankind);
 }
 
 void HindsightTraceState::LogTracer(uint64_t span_id, const std::string &tracer) {
+  DEBUGHINDSIGHT(
+    std::cout << "LogTracer " << span_id << " " << tracer << std::endl;
+  )
   Event e{EventType::kTracer, span_id, 0, tracer.size()};
   WriteEvent(e, (char*) tracer.c_str());
 }  
