@@ -117,6 +117,7 @@ nostd::shared_ptr<Span> HindsightTracer::StartSpan(nostd::string_view name,
     }
   }
 
+
   nostd::shared_ptr<Span> current_span = GetCurrentSpan();
   auto current_span_context = current_span->GetContext();
   if (auto hindsight_span = dynamic_cast<HindsightSpan*>(current_span.get())) {
@@ -135,7 +136,6 @@ nostd::shared_ptr<Span> HindsightTracer::StartSpan(
       std::shared_ptr<HindsightTraceState> hindsight_ts,
       SpanContext &parent_context
       ) noexcept {
-  // TODO: if parent context contains a remote breadcrumb, log it
 
   trace_api::TraceId trace_id;
   trace_api::SpanId span_id = id_generator->GenerateSpanId();
@@ -154,7 +154,11 @@ nostd::shared_ptr<Span> HindsightTracer::StartSpan(
     uint64_t tid = *((uint64_t*) trace_id.Id().data());
     hindsight_ts = std::make_shared<HindsightTraceState>(tid);
 
-    if (is_parent_span_valid) {
+    /* (jcmace) Disabling the code below but leaving it here.
+    OpenTelemetry's trace_state is horrendously inefficient,
+    using regex for checking if keys are valid.  We do breadcrumbs
+    directly in server.cc instead. */
+    if (false && is_parent_span_valid) {
       // The parent is a remote parent -- deal with its breadcrumb
       std::string breadcrumb;
       auto trace_state = parent_context.trace_state();
@@ -166,8 +170,12 @@ nostd::shared_ptr<Span> HindsightTracer::StartSpan(
     }
   }
 
-  // Include hindsight breadcumb to any receivers
-  auto trace_state = TraceState::GetDefault()->Set("breadcrumb", local_address);
+  /* (jcmace) Disabling trace_state propagation of
+  breadcrumbs due to OpenTelemetry's inefficient
+  tracestate implementation.  We do breadcrumbs
+  directly in server.cc instead */
+  // auto trace_state = TraceState::GetDefault()->Set("breadcrumb", local_address);
+  auto trace_state = TraceState::GetDefault();
 
   if (hindsight_ts->Recording()) {
     auto trace_flags = trace_api::TraceFlags{trace_api::TraceFlags::kIsSampled};

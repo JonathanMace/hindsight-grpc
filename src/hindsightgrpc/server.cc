@@ -98,14 +98,9 @@ void ServerImpl::Run(int nhandlers) {
   std::cout << "Server listening on " << server_address << std::endl;
   std::cout << "Server config " << config << std::endl;
 
-  std::string local_address = "";
-  HINDSIGHT(
-    /* In direct Hindsight mode, we need to store the local address 
-       for use as breadcrumb */
-    local_address = std::string(hindsight_get_local_address());
-    std::cout << "Using " << local_address
-              << " for Hindsight breadcrumb" << std::endl;
-  )
+  std::string local_address = info.get_breadcrumb();
+  std::cout << "Using " << local_address
+            << " for local breadcrumb" << std::endl;
 
   // Start the handler threads
   std::cout << "Starting " << nhandlers << " handlers" << std::endl;
@@ -226,6 +221,12 @@ void Request::Proceed(bool ok) {
       options.parent = remote_span->GetContext();
       request_span = handler_->tracer_->StartSpan("HindsightGRPC/Exec", options);
       request_span->SetAttribute("API", request_.api());
+
+      // Extract breadcrumb
+      auto it = ctx_.client_metadata().find("breadcrumb");
+      if (it != ctx_.client_metadata().end()) {
+        request_span->SetAttribute("Breadcrumb", std::string(it->second.data()));
+      }
 
       // span_ will be the active span until exec_scope is destroyed
       exec_scope = std::make_shared<Scope>(request_span);
@@ -629,6 +630,7 @@ void ChildCall::SendCall() {
   request.set_api(outcall_->get_api_name());
   request.set_payload("payload");
 
+
   /* Context propagation */
   REQUESTDEBUG(
     request.set_debug(parent_->request_.debug());
@@ -638,6 +640,7 @@ void ChildCall::SendCall() {
     auto current_ctx = opentelemetry::context::RuntimeContext::GetCurrent();
     GrpcClientCarrier carrier(&context);
     parent_->handler_->propagator_->Inject(carrier, current_ctx);
+    context.AddMetadata("breadcrumb", parent_->handler_->local_address);
   )
   HINDSIGHT(
     request.mutable_hindsight()->set_trace_id(parent_->hs_->trace_id);
