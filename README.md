@@ -84,19 +84,19 @@ After building, you can run a standalone server using the following command:
 To enable hindsight, run
 
 ```
-./server --hindsight standalone
+./server --tracing=hindsight standalone
 ```
 
 To run a server from a more complicated topology, you must specify a topology and addresses file, as well as a matching service_name that is defined in those files.
 
 ```
-./server -t /path/to/topology.json -a /path/to/addresses.json [--hindsight] service_name
+./server -t /path/to/topology.json -a /path/to/addresses.json [--tracing=hindsight] service_name
 ```
 This will run the server.
 
 For example, the full command for the standalone server can alternately be specified as:
 ```
-./server -t ../config/single_server_topology.json -a ../config/single_server_addresses.json --hindsight service1
+./server -t ../config/single_server_topology.json -a ../config/single_server_addresses.json [--tracing=hindsight] service1
 ```
 
 For more information about the topology and addresses file, see below.
@@ -118,21 +118,25 @@ in the topology file and match the serv argument given to the hindsigt agent.
                              config/example_addresses.json for an example.
   -c, --concurrency=NUM      The server concurrency, ie the number of request
                              processing threads to run
-  -h, --hindsight            Enable hindsight tracing
   -n, --nocompute            Disables RPC computation, overriding the `exec`
                              value from the topology file.  This makes all RPCs
                              do no computation and return immediately.
-  
   -t, --topology=FILE        A topology file.  This is required.  See
                              config/example_topology.json for an example.
+  -x, --tracing=TRACER       Tracing to use, optional.  One of: none,
+                             hindsight, ot-hindsight, ot-jaeger, ot-stdout,
+                             ot-noop.  none disables all tracing.  hindsight
+                             uses direct hindsight instrumentation.  ot-
+                             prefixed values use opentelemetry
+                             instrumentation.
   -?, --help                 Give this help list
       --usage                Give a short usage message
 
-Mandatory or optional arguments to long options are also mandatory or optional
-for any corresponding short options.
 ```
 
 ***Disabling Computation.***  Servers will perform some dummy computation according to the `exec` value specified in the topology file.  `exec` roughly corresponds to cpu-milliseconds.  When starting a server, you can use the `--nocompute` flag to disable the dummy computation entirely, making RPCs basic request-response.
+
+***Choosing a tracer.***  The server is instrumented with OpenTracing and there are several OpenTracing tracers you can choose from by specifying the `--tracing` flag.  By specifying `--tracing=ot-hindsight` you can use Hindsight's OpenTelemetry integration.  Alternatively, by specifying `--tracing=hindsight` you can use Hindsight's direct (non-OpenTelemetry) instrumentation.  We recommend using `--tracing=hindsight` instead of `--tracing=ot-hindsight`.
 
 ### Running a Client
 
