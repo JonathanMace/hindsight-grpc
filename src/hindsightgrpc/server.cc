@@ -4,6 +4,9 @@
 
 #include "server.h"
 
+#include <grpc/support/log.h>
+#include <grpcpp/grpcpp.h>
+
 #include <iostream>
 #include <fstream>
 #include <memory>
@@ -12,12 +15,10 @@
 #include <vector>
 #include <atomic>
 
+#include <json.hpp>
+
 #include "topology.h"
 #include "../tracing/grpc_propagation.h"
-
-#include <grpc/support/log.h>
-#include <grpcpp/grpcpp.h>
-#include <json.hpp>
 
 #include "opentelemetry/trace/scope.h"
 #include "opentelemetry/trace/span_startoptions.h"
@@ -57,7 +58,8 @@ bool hindsight_enabled = false;
 bool opentelemetry_enabled = false;
 #define OPENTELEMETRY(x) {if (opentelemetry_enabled) {x}}
 
-// Request debugging is specified as an RPC argument so this macro is actually always-on
+// Request debugging is specified as an RPC argument
+//   so this macro is actually always-on
 #define REQUESTDEBUG(x) {x}
 
 
@@ -73,8 +75,9 @@ void set_opentelemetry_enabled(bool is_enabled) {
   opentelemetry_enabled = is_enabled;
 }
 
-ServerImpl::ServerImpl(ServiceConfig config, std::map<std::string, AddressInfo> addresses, bool nocompute) :
- alive(true), clients(), config(config), addresses(addresses), nocompute_(nocompute) {}
+ServerImpl::ServerImpl(ServiceConfig config, std::map<std::string,
+  AddressInfo> addresses, bool nocompute) : alive(true), clients(),
+  config(config), addresses(addresses), nocompute_(nocompute) {}
 
 ServerImpl::~ServerImpl() {
   Shutdown();
@@ -97,7 +100,8 @@ void ServerImpl::Run(int nhandlers) {
 
   std::string local_address = "";
   HINDSIGHT(
-    /* In direct Hindsight mode, we need to store the local address for use as breadcrumb */
+    /* In direct Hindsight mode, we need to store the local address 
+       for use as breadcrumb */
     local_address = std::string(hindsight_get_local_address());
     std::cout << "Using " << local_address
               << " for Hindsight breadcrumb" << std::endl;
@@ -106,7 +110,8 @@ void ServerImpl::Run(int nhandlers) {
   // Start the handler threads
   std::cout << "Starting " << nhandlers << " handlers" << std::endl;
   for (int i = 0; i < nhandlers; i++) {
-    ServerHandler* handler = new ServerHandler(this, i, cqs[i].get(), local_address, config);
+    ServerHandler* handler =
+      new ServerHandler(this, i, cqs[i].get(), local_address, config);
     handlers.push_back(handler);
     threads.push_back(std::thread(&ServerHandler::Run, handler));
   }
@@ -188,7 +193,7 @@ void Request::Proceed(bool ok) {
 
   } else if (status_ == PROCESS) {
     if (!ok) {
-      // The completion queue is shutting down 
+      // The completion queue is shutting down
       // and we don't actually have a request
       delete this;
       return;
@@ -197,7 +202,8 @@ void Request::Proceed(bool ok) {
     // Debug logging is orthogonal to tracing
     REQUESTDEBUG(
       if (request_.debug()) {
-        std::cout << "[DEBUG] Received:\n" << request_.DebugString() << "===" << std::endl;
+        std::cout << "[DEBUG] Received:\n" << request_.DebugString()
+                  << "===" << std::endl;
         std::cout << "[DEBUG] Received context:\n";
         auto &metadata = ctx_.client_metadata();
         for (auto it = metadata.begin(); it != metadata.end(); ++it) {
@@ -211,7 +217,8 @@ void Request::Proceed(bool ok) {
     OPENTELEMETRY(
       // Extract the trace metadata from the received RPC
       auto defaults = opentelemetry::context::Context{};
-      auto received_context = handler_->propagator_->Extract(GrpcServerCarrier(&this->ctx_), defaults);
+      auto carrier = GrpcServerCarrier(&this->ctx_);
+      auto received_context = handler_->propagator_->Extract(carrier, defaults);
       auto remote_span = opentelemetry::trace::GetSpan(received_context);
 
       // Create the end-to-end request span using the received trace metadata
@@ -235,9 +242,8 @@ void Request::Proceed(bool ok) {
           hs_->ReportBreadcrumb(breadcrumb);
         }
       } else {
-
         hs_ = std::make_shared<HindsightTraceState>((uint64_t) rand());
-          // TODO: not in this way and not sure if here
+          // TODO(jcmace): not in this way and not sure if here
       }
 
       hs_->LogSpanStart(0);
@@ -295,7 +301,8 @@ void Request::Proceed(bool ok) {
 
       REQUESTDEBUG(
         if (request_.debug()) {
-          std::cout << "[DEBUG] Took " << exec_duration << " nanos to calculate " << result << std::endl;
+          std::cout << "[DEBUG] Took " << exec_duration
+                    << " nanos to calculate " << result << std::endl;
         }
       )
     }
@@ -332,7 +339,7 @@ void Request::Proceed(bool ok) {
 
     if (child_calls.size() > 0) {
       InvokeChildren(child_calls);
-      
+
       OPENTELEMETRY(
         span->AddEvent("Awaiting Child Responses");
       )
@@ -340,7 +347,6 @@ void Request::Proceed(bool ok) {
         hs_->LogSpanEvent(1, "Awaiting Child Responses");
       )
     } else {
-
       OPENTELEMETRY(
         span->AddEvent("Not making child calls");
       )

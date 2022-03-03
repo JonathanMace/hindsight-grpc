@@ -67,9 +67,6 @@ void HindsightTraceState::LogSpanAttribute(uint64_t span_id, const std::string &
 
   Event ev{EventType::kAttributeValue, span_id, 0, 0};
   LogAttribute(ev, value);
-
-  // TODO: special case, if key is "breadcrumb" and value is a string, then 
-  // it's a forward breadcrumb and we should use the breadcrumb API
 }
 
 void HindsightTraceState::LogSpanEvent(uint64_t span_id, const std::string &name) {
