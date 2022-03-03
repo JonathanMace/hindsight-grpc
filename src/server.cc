@@ -167,14 +167,21 @@ int main(int argc, char** argv) {
     hindsightgrpc::set_hindsight_enabled(false);
     hindsightgrpc::set_opentelemetry_enabled(true);
 
-    hindsightgrpc::initStdoutOpenTelemetry();    
+    hindsightgrpc::initStdoutOpenTelemetry();
 
   } else if (arguments.tracing == "ot-noop") {
     std::cout << "Using OpenTelemetry with noop tracing." << std::endl;
     hindsightgrpc::set_hindsight_enabled(false);
     hindsightgrpc::set_opentelemetry_enabled(true);
 
-    hindsightgrpc::initNoopOpenTelemetry();    
+    hindsightgrpc::initNoopOpenTelemetry();  
+
+  } else if (arguments.tracing == "ot-local") {
+    std::cout << "Using OpenTelemetry with local in-memory tracing." << std::endl;
+    hindsightgrpc::set_hindsight_enabled(false);
+    hindsightgrpc::set_opentelemetry_enabled(true);
+
+    hindsightgrpc::initLocalMemoryOpenTelemetry();    
 
   } else if (arguments.tracing == "ot-jaeger") {
     std::cout << "Using Jaeger tracing with OpenTelemetry." << std::endl;

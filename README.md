@@ -45,11 +45,11 @@ cmake --build "build" --config Release --target install
 #### Opentelemetry
 
 ```
-git clone -b v1.2.0 --recurse-submodules  https://github.com/open-telemetry/opentelemetry-cpp
+git clone -b v1.1.0 --recurse-submodules  https://github.com/open-telemetry/opentelemetry-cpp
 cd opentelemetry-cpp
 mkdir build
 cd build
-cmake -DWITH_ABSEIL=ON -DCMAKE_PREFIX_PATH=$MY_INSTALL_DIR -DCMAKE_INSTALL_PREFIX=$MY_INSTALL_DIR ..
+cmake -DWITH_ABSEIL=ON -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=$MY_INSTALL_DIR -DCMAKE_INSTALL_PREFIX=$MY_INSTALL_DIR ..
 make
 make install
 ```
@@ -65,7 +65,7 @@ Unlike gRPC, Hindsight must be installed system-wide using sudo.
 ```
 mkdir build
 cd build
-cmake -DCMAKE_PREFIX_PATH=$MY_INSTALL_DIR ..
+cmake -DCMAKE_PREFIX_PATH=$MY_INSTALL_DIR -DCMAKE_BUILD_TYPE=Release ..
 make
 ```
 

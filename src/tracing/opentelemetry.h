@@ -13,6 +13,7 @@
 #include "opentelemetry/sdk/trace/simple_processor.h"
 #include "opentelemetry/sdk/trace/tracer_provider.h"
 #include "opentelemetry/exporters/ostream/span_exporter.h"
+#include "opentelemetry/exporters/memory/in_memory_span_exporter.h"
 // #include "opentelemetry/exporters/jaeger/jaeger_exporter.h"
 
 namespace hindsightgrpc {
@@ -39,6 +40,21 @@ inline void initStdoutOpenTelemetry() {
 inline void initNoopOpenTelemetry() {
   auto provider = nostd::shared_ptr<TracerProvider>(
       new opentelemetry::trace::NoopTracerProvider());
+
+  // Set the global trace provider
+  trace_api::Provider::SetTracerProvider(provider);
+
+  // Set the global propagator
+  initGrpcPropagation();
+}
+
+inline void initLocalMemoryOpenTelemetry() {
+  auto exporter = std::unique_ptr<trace_sdk::SpanExporter>(
+      new opentelemetry::exporter::memory::InMemorySpanExporter);
+  auto processor = std::unique_ptr<trace_sdk::SpanProcessor>(
+      new trace_sdk::SimpleSpanProcessor(std::move(exporter)));
+  auto provider = nostd::shared_ptr<TracerProvider>(
+      new trace_sdk::TracerProvider(std::move(processor)));
 
   // Set the global trace provider
   trace_api::Provider::SetTracerProvider(provider);
