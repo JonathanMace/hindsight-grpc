@@ -78,7 +78,8 @@ void initHindsightOpenTelemetry(std::string service_name, std::string breadcrumb
 nostd::shared_ptr<Tracer> HindsightTracerProvider::GetTracer(nostd::string_view library_name,
                                             nostd::string_view library_version,
                                             nostd::string_view schema_url) {
-  return nostd::shared_ptr<Tracer>(new HindsightTracer(library_name));
+  auto p = std::make_shared<HindsightTracer>(library_name);
+  return nostd::shared_ptr<Tracer>(p);
 }
 
 HindsightTracer::HindsightTracer(nostd::string_view output) noexcept 

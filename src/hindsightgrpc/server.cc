@@ -249,8 +249,9 @@ void Request::Proceed(bool ok) {
       hs_->LogSpanStart(0);
       hs_->LogSpanName(0, "HindsightGRPC/Exec");
       hs_->LogTracer(0, "hindsight");
-      hs_->LogSpanAttribute(0, "API", request_.api());
+      hs_->LogSpanParent(0, -1);
       hs_->LogSpanKind(0, 0);
+      hs_->LogSpanAttribute(0, "API", request_.api());
     )
 
     std::shared_ptr<Scope> process_scope;
@@ -264,6 +265,8 @@ void Request::Proceed(bool ok) {
       hs_->LogSpanStart(1);
       hs_->LogSpanName(1, "HindsightGRPC/Exec/Process");
       hs_->LogTracer(1, "hindsight");
+      hs_->LogSpanParent(1, 0);
+      hs_->LogSpanKind(1, 0);
     )
 
     handler_->PrepareNextRequest();
@@ -371,9 +374,11 @@ void Request::Proceed(bool ok) {
       hs_->LogSpanEnd(1);
     )
   } else if (status_ == FINISH) {
+    std::shared_ptr<Scope> parentscope;
     std::shared_ptr<Scope> scope;
     nostd::shared_ptr<Span> span;
     OPENTELEMETRY(
+      parentscope = std::make_shared<Scope>(request_span);
       span = handler_->tracer_->StartSpan("HindsightGRPC/Exec/Finish");
       scope = std::make_shared<Scope>(span);
     )
@@ -381,6 +386,8 @@ void Request::Proceed(bool ok) {
       hs_->LogSpanStart(2);
       hs_->LogSpanName(2, "HindsightGRPC/Exec/Finish");
       hs_->LogTracer(2, "hindsight");
+      hs_->LogSpanParent(2, 0);
+      hs_->LogSpanKind(2, 0);
     )
 
 
@@ -452,6 +459,11 @@ void Request::InvokeChildren(std::vector<Outcall*> outcalls) {
 }
 
 void Request::ChildResponseReceived(ChildCall* call, bool ok) {
+  std::shared_ptr<Scope> scope;
+  OPENTELEMETRY(
+    scope = std::make_shared<Scope>(request_span);
+  )
+
 
   if (!ok) {
     OPENTELEMETRY(
@@ -527,6 +539,8 @@ void Request::Complete() {
     hs_->LogSpanStart(3);
     hs_->LogSpanName(3, "HindsightGRPC/Exec/Complete");
     hs_->LogTracer(3, "hindsight");
+    hs_->LogSpanParent(3, 0);
+    hs_->LogSpanKind(3, 0);
   )
 
   std::string prefix("Hello ");
@@ -573,6 +587,8 @@ ChildCall::ChildCall(ChildClient* child, Request* parent, Outcall* outcall, int 
     parent->hs_->LogSpanStart(id_);
     parent->hs_->LogSpanName(id_, "HindsightGRPC/ChildCall");
     parent->hs_->LogTracer(id_, "hindsight");
+    parent->hs_->LogSpanParent(id_, 1);
+    parent->hs_->LogSpanKind(id_, 0);
   )
 }
 
@@ -598,6 +614,8 @@ void ChildCall::SendCall() {
     parent_->hs_->LogSpanStart(id_+1);
     parent_->hs_->LogSpanName(id_+1, "HindsightGRPC/ChildCall/Prepare");
     parent_->hs_->LogTracer(id_+1, "hindsight");
+    parent_->hs_->LogSpanParent(id_+1, id_);
+    parent_->hs_->LogSpanKind(id_+1, 0);
   )
 
   REQUESTDEBUG(

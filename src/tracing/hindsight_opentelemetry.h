@@ -52,7 +52,7 @@ using opentelemetry::trace::StartSpanOptions;
 using opentelemetry::sdk::trace::IdGenerator;
 
 
-class HindsightTracer final : public Tracer, public std::enable_shared_from_this<Tracer> {
+class HindsightTracer final : public Tracer, public std::enable_shared_from_this<HindsightTracer> {
 public:
   HindsightTracer(nostd::string_view output) noexcept;
   ~HindsightTracer();
