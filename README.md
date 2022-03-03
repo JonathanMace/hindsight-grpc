@@ -123,12 +123,19 @@ in the topology file and match the serv argument given to the hindsigt agent.
                              do no computation and return immediately.
   -t, --topology=FILE        A topology file.  This is required.  See
                              config/example_topology.json for an example.
-  -x, --tracing=TRACER       Tracing to use, optional.  One of: none,
-                             hindsight, ot-hindsight, ot-jaeger, ot-stdout,
-                             ot-noop.  none disables all tracing.  hindsight
-                             uses direct hindsight instrumentation.  ot-
-                             prefixed values use opentelemetry
-                             instrumentation.
+  -x, --tracing=TRACER       Tracing to use, optional.  TRACER can be one of:
+                             none, hindsight, ot-hindsight, ot-jaeger,
+                             ot-stdout, ot-noop, ot-local.  `none` disables
+                             tracing.  `hindsight` uses direct Hindsight
+                             instrumentation.  `ot-noop` enables OpenTelemetry
+                             but uses a NoOp tracer.  `ot-stdout` logs
+                             OpenTelemetry spans to stdout.  Useful for testing
+                             and debugging.  `ot-jaeger` OpenTelemetry
+                             configured with Jaeger -- not currently
+                             implemented.  `ot-local` Logs OpenTelemetry spans
+                             to a small in-memory ring buffer.  `ot-hindsight`
+                             Hindsight's OpenTelemetry tracer.  It's better to
+                             use hindsight than ot-hindsight.
   -?, --help                 Give this help list
       --usage                Give a short usage message
 

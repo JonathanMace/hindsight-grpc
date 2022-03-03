@@ -25,7 +25,15 @@ static char args_doc[] = "SERV";
 
 static struct argp_option options[] = {
   {"concurrency",  'c', "NUM",  0,  "The server concurrency, ie the number of request processing threads to run" },
-  {"tracing",  'x', "TRACER",  0,  "Tracing to use, optional.  One of: none, hindsight, ot-hindsight, ot-jaeger, ot-stdout, ot-noop.  none disables all tracing.  hindsight uses direct hindsight instrumentation.  ot- prefixed values use opentelemetry instrumentation." },
+  {"tracing",  'x', "TRACER",  0,  "Tracing to use, optional.  TRACER can be one of: "
+                                   "none, hindsight, ot-hindsight, ot-jaeger, ot-stdout, ot-noop, ot-local.  "
+                                   "`none` disables tracing.  "
+                                   "`hindsight` uses direct Hindsight instrumentation.  "
+                                   "`ot-noop` enables OpenTelemetry but uses a NoOp tracer.  "
+                                   "`ot-stdout` logs OpenTelemetry spans to stdout.  Useful for testing and debugging.  "
+                                   "`ot-jaeger` OpenTelemetry configured with Jaeger -- not currently implemented.  "
+                                   "`ot-local` Logs OpenTelemetry spans to a small in-memory ring buffer.  "
+                                   "`ot-hindsight` Hindsight's OpenTelemetry tracer.  It's better to use hindsight than ot-hindsight."},
   {"nocompute",  'n', 0,  0,  "Disables RPC computation, overriding the `exec` value from the topology file.  This makes all RPCs do no computation and return immediately." },
   {"topology", 't', "FILE", 0, "A topology file.  This is required.  See config/example_topology.json for an example." },
   {"addresses", 'a', "FILE", 0, "An addresses file.  This is required.  See config/example_addresses.json for an example." },
