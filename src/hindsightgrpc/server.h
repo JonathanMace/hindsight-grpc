@@ -32,6 +32,7 @@ extern "C" {
 
 #include "topology.h"
 #include "../tracing/opentelemetry.h"
+#include "../tracing/hindsight_extensions.h"
 
 using grpc::Server;
 using grpc::ServerAsyncResponseWriter;
@@ -150,7 +151,7 @@ class ChildClient {
   explicit ChildClient(std::string address);
   ~ChildClient();
 
-  ChildCall* Call(Request* parent, Outcall* outcall);
+  ChildCall* Call(Request* parent, Outcall* outcall, int id);
 
  public:
   std::string address;
@@ -194,20 +195,21 @@ class Request : public Callback {
   // OpenTelemetry
   nostd::shared_ptr<Span> request_span; // The span representing the end-to-end RPC request
 
+  // Hindsight (in non-OpenTelemetry mode)
+  std::shared_ptr<HindsightTraceState> hs_; // the trace state
+
   // Implemented as a state machine similar to the gRPC async example
   enum CallStatus { CREATE, PROCESS, AWAITCHILDREN, FINISH };
   CallStatus status_;
 
   int outstanding_children;
 
- private:
-  TraceState tracestate;  // Intermediate hindsight trace state
 };
 
 // A call to another RPC server
 class ChildCall : public Callback {
  public:
-  ChildCall(ChildClient* child, Request* parent, Outcall* outcall);
+  ChildCall(ChildClient* child, Request* parent, Outcall* outcall, int id);
   ~ChildCall();
 
   // Initiates the call
@@ -235,6 +237,9 @@ class ChildCall : public Callback {
 
   // OpenTelemetry
   nostd::shared_ptr<Span> childcall_span;
+
+  // Hindsight
+  int id_;
 };
 
 

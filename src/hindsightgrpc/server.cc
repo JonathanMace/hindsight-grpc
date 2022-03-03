@@ -80,10 +80,6 @@ ServerImpl::~ServerImpl() {
   Shutdown();
 }
 
-void hindsight_log(std::string message) {
-  hindsight_tracepoint((char*) message.c_str(), message.length()+1);
-}
-
 void ServerImpl::Run(int nhandlers) {
   AddressInfo info = addresses[config.Name()];
   std::string server_address(info.deploy_addr + ":" + info.port);
@@ -227,6 +223,29 @@ void Request::Proceed(bool ok) {
       // span_ will be the active span until exec_scope is destroyed
       exec_scope = std::make_shared<Scope>(request_span);
     )
+    HINDSIGHT(
+      uint64_t trace_id = 0;
+      if (request_.has_hindsight()) {
+        auto &hindsight_context = request_.hindsight();
+
+        hs_ = std::make_shared<HindsightTraceState>(hindsight_context.trace_id());
+
+        for (int i = 0; i < hindsight_context.breadcrumb_size(); i++) {
+          std::string breadcrumb = hindsight_context.breadcrumb(i);
+          hs_->ReportBreadcrumb(breadcrumb);
+        }
+      } else {
+
+        hs_ = std::make_shared<HindsightTraceState>((uint64_t) rand());
+          // TODO: not in this way and not sure if here
+      }
+
+      hs_->LogSpanStart(0);
+      hs_->LogSpanName(0, "HindsightGRPC/Exec");
+      hs_->LogTracer(0, "hindsight");
+      hs_->LogSpanAttribute(0, "API", request_.api());
+      hs_->LogSpanKind(0, 0);
+    )
 
     std::shared_ptr<Scope> process_scope;
     nostd::shared_ptr<Span> span;
@@ -235,25 +254,10 @@ void Request::Proceed(bool ok) {
       span = handler_->tracer_->StartSpan("HindsightGRPC/Exec/Process");
       process_scope = std::make_shared<Scope>(span);
     )
-
     HINDSIGHT(
-      if (request_.has_hindsight()) {
-        auto hindsight_context = request_.hindsight();
-
-        // First set the trace ID
-        hindsight_begin(hindsight_context.trace_id());
-
-        // Then add the provided breadcrumbs
-        for (int i = 0; i < hindsight_context.breadcrumb_size(); i++) {
-          std::string breadcrumb = hindsight_context.breadcrumb(i);
-          hindsight_breadcrumb(breadcrumb.c_str());
-        }
-      } else {
-        std::cout << "no hindsight!" << std::endl;
-        hindsight_end();
-      }
-
-      hindsight_log("Received new request");
+      hs_->LogSpanStart(1);
+      hs_->LogSpanName(1, "HindsightGRPC/Exec/Process");
+      hs_->LogTracer(1, "hindsight");
     )
 
     handler_->PrepareNextRequest();
@@ -270,7 +274,8 @@ void Request::Proceed(bool ok) {
       span->SetAttribute("Exec", api_info.get_exec());
     )
     HINDSIGHT(
-      hindsight_log("Executing API");
+      hs_->LogSpanEvent(1, "Executing API");
+      hs_->LogSpanAttribute(1, "Exec", api_info.get_exec());
     )
 
     // Computation can be disabled via the nocompute command line argument
@@ -298,10 +303,16 @@ void Request::Proceed(bool ok) {
     OPENTELEMETRY(
       span->SetAttribute("MatrixExec", exec_duration);
     )
+    HINDSIGHT(
+      hs_->LogSpanAttribute(1, "MatrixExec", exec_duration);
+    )
 
 
     OPENTELEMETRY(
       span->AddEvent("Calling Children");
+    )
+    HINDSIGHT(
+      hs_->LogSpanEvent(1, "Calling Children");
     )
 
     // Use the child-call services based on the API info in the ServiceConfig
@@ -314,7 +325,7 @@ void Request::Proceed(bool ok) {
           span->AddEvent("Not making child call to " + child.get_unique_name());
         )
         HINDSIGHT(
-          hindsight_log("Not making child call to " + child.get_unique_name());
+          hs_->LogSpanEvent(1, "Not making child call to " + child.get_unique_name());
         )
       }
     }
@@ -325,10 +336,16 @@ void Request::Proceed(bool ok) {
       OPENTELEMETRY(
         span->AddEvent("Awaiting Child Responses");
       )
+      HINDSIGHT(
+        hs_->LogSpanEvent(1, "Awaiting Child Responses");
+      )
     } else {
 
       OPENTELEMETRY(
         span->AddEvent("Not making child calls");
+      )
+      HINDSIGHT(
+        hs_->LogSpanEvent(1, "Not making child calls");
       )
 
       Complete();
@@ -340,14 +357,12 @@ void Request::Proceed(bool ok) {
       }
     )
 
-    // Request still in progress, save its trace state
-    HINDSIGHT(
-      tracestate = hindsight_detach();
-    )
-
     OPENTELEMETRY(
       // End the inner span but leave the outer span
       span->End();
+    )
+    HINDSIGHT(
+      hs_->LogSpanEnd(1);
     )
   } else if (status_ == FINISH) {
     std::shared_ptr<Scope> scope;
@@ -357,7 +372,9 @@ void Request::Proceed(bool ok) {
       scope = std::make_shared<Scope>(span);
     )
     HINDSIGHT(
-      hindsight_attach(&tracestate);
+      hs_->LogSpanStart(2);
+      hs_->LogSpanName(2, "HindsightGRPC/Exec/Finish");
+      hs_->LogTracer(2, "hindsight");
     )
 
 
@@ -365,7 +382,7 @@ void Request::Proceed(bool ok) {
       span->AddEvent("Finishing request");
     )
     HINDSIGHT(
-      hindsight_log("Finishing request");
+      hs_->LogSpanEvent(2, "Finishing request");
     )
 
     if (!ok) {
@@ -373,7 +390,7 @@ void Request::Proceed(bool ok) {
         span->SetStatus(opentelemetry::trace::StatusCode::kError, "RPC response was not OK");
       )
       HINDSIGHT(
-        hindsight_log("RPC response was not OK");
+        hs_->LogSpanStatus(2, (int) opentelemetry::trace::StatusCode::kError, "RPC response was not OK");
       )
       REQUESTDEBUG(
         if (request_.debug()) {
@@ -385,7 +402,7 @@ void Request::Proceed(bool ok) {
         span->SetStatus(opentelemetry::trace::StatusCode::kOk, "RPC Response was OK");
       )
       HINDSIGHT(
-        hindsight_log("RPC Response was OK");
+        hs_->LogSpanStatus(2, (int) opentelemetry::trace::StatusCode::kOk, "RPC response was OK");
       )
       REQUESTDEBUG(
         if (request_.debug()) {
@@ -398,14 +415,15 @@ void Request::Proceed(bool ok) {
       span->AddEvent("Request complete");
     )
     HINDSIGHT(
-      hindsight_log("Request complete");
+      hs_->LogSpanEvent(2, "Request complete");
     )
 
     OPENTELEMETRY(
       span->End();
     )
     HINDSIGHT(
-      hindsight_end();
+      hs_->LogSpanEnd(2);
+      hs_->LogSpanEnd(0);
     )
 
     // Once in the FINISH state, deallocate ourselves (CallData).
@@ -423,23 +441,18 @@ void Request::InvokeChildren(std::vector<Outcall*> outcalls) {
     std::string address = outcall->get_address();
     ChildClient* client = handler_->GetClient(address);
     outstanding_children++;
-    client->Call(this, outcall);
+    client->Call(this, outcall, (2*outstanding_children)+3);
   }
-
-  // HINDSIGHT_LOG("Awaiting child responses");
 }
 
 void Request::ChildResponseReceived(ChildCall* call, bool ok) {
-  HINDSIGHT(
-    hindsight_attach(&tracestate);
-  )
 
   if (!ok) {
-    HINDSIGHT(
-      hindsight_log("Failed to invoke child");
-    )
     OPENTELEMETRY(
       call->childcall_span->AddEvent("Failed to invoke child");
+    )
+    HINDSIGHT(
+      hs_->LogSpanEvent(call->id_, "Failed to invoke child");
     )
     REQUESTDEBUG(
       if (request_.debug()) {
@@ -447,21 +460,21 @@ void Request::ChildResponseReceived(ChildCall* call, bool ok) {
       }
     )
   } else {
-    HINDSIGHT(
-      hindsight_log("Child response received");
-    )
     OPENTELEMETRY(
       call->childcall_span->AddEvent("Child response received");
     )
+    HINDSIGHT(
+      hs_->LogSpanEvent(call->id_, "Child response received");
+    )
 
     if (call->status.ok()) {
-      HINDSIGHT(
-        hindsight_log("Child response was OK");
-        hindsight_log(call->reply.payload());
-      )
       OPENTELEMETRY(
         call->childcall_span->SetAttribute("Response payload", call->reply.payload());
         call->childcall_span->SetStatus(opentelemetry::trace::StatusCode::kOk, "Child response was OK");
+      )
+      HINDSIGHT(
+        hs_->LogSpanAttribute(call->id_, "Response payload", call->reply.payload());
+        hs_->LogSpanStatus(call->id_, (int) opentelemetry::trace::StatusCode::kOk, "Child response was OK");
       )
       REQUESTDEBUG(
         if (request_.debug()) {
@@ -471,11 +484,11 @@ void Request::ChildResponseReceived(ChildCall* call, bool ok) {
       )
 
     } else {
-      HINDSIGHT(
-        hindsight_log("Child response was not OK");
-      )
       OPENTELEMETRY(
         call->childcall_span->SetStatus(opentelemetry::trace::StatusCode::kError, "Child response was not OK");
+      )
+      HINDSIGHT(
+        hs_->LogSpanStatus(call->id_, (int) opentelemetry::trace::StatusCode::kError, "Child response was not OK");
       )
       REQUESTDEBUG(
         if (request_.debug()) {
@@ -485,6 +498,9 @@ void Request::ChildResponseReceived(ChildCall* call, bool ok) {
     }
   }
 
+  HINDSIGHT(
+    hs_->LogSpanEnd(call->id_);
+  )
   
   delete call;
 
@@ -492,10 +508,6 @@ void Request::ChildResponseReceived(ChildCall* call, bool ok) {
   if (outstanding_children == 0) {
     Complete();
   }
-
-  HINDSIGHT(
-    tracestate = hindsight_detach();
-  )
 }
 
 void Request::Complete() { 
@@ -505,24 +517,30 @@ void Request::Complete() {
     span = handler_->tracer_->StartSpan("HindsightGRPC/Exec/Complete");
     scope = std::make_shared<Scope>(span);
   )
+  HINDSIGHT(
+    hs_->LogSpanStart(3);
+    hs_->LogSpanName(3, "HindsightGRPC/Exec/Complete");
+    hs_->LogTracer(3, "hindsight");
+  )
 
   std::string prefix("Hello ");
   reply_.set_payload(prefix + request_.api());
 
   HINDSIGHT(
-    reply_.mutable_hindsight()->set_trace_id(hindsight_get_traceid());
+    reply_.mutable_hindsight()->set_trace_id(hs_->trace_id);
     reply_.mutable_hindsight()->add_breadcrumb(handler_->local_address);
   )
 
   status_ = FINISH;
   responder_.Finish(reply_, Status::OK, this);
 
-  HINDSIGHT(
-    hindsight_log("Sending RPC response");
-  )
   OPENTELEMETRY(
     span->AddEvent("Sending RPC response");
     span->End();
+  )
+  HINDSIGHT(
+    hs_->LogSpanEvent(3, "Sending RPC response");
+    hs_->LogSpanEnd(3);
   )
 }
 
@@ -532,16 +550,24 @@ ChildClient::ChildClient(std::string address) : address(address),
 
 ChildClient::~ChildClient() {}
 
-ChildCall* ChildClient::Call(Request* parent, Outcall* outcall) {
+ChildCall* ChildClient::Call(Request* parent, Outcall* outcall, int id) {
   //TODO: Modify this to accept an Outcall parameter
-  ChildCall* call = new ChildCall(this, parent, outcall);
+  ChildCall* call = new ChildCall(this, parent, outcall, id);
   call->SendCall();
   return call;
 }
 
-ChildCall::ChildCall(ChildClient* child, Request* parent, Outcall* outcall) : child_(child),
-  parent_(parent), outcall_(outcall) {
-  this->childcall_span = parent_->handler_->tracer_->StartSpan("HindsightGRPC/ChildCall");
+ChildCall::ChildCall(ChildClient* child, Request* parent, Outcall* outcall, int id) : child_(child),
+  parent_(parent), outcall_(outcall), id_(id) {
+  
+  OPENTELEMETRY(
+    this->childcall_span = parent_->handler_->tracer_->StartSpan("HindsightGRPC/ChildCall");
+  )
+  HINDSIGHT(
+    parent->hs_->LogSpanStart(id_);
+    parent->hs_->LogSpanName(id_, "HindsightGRPC/ChildCall");
+    parent->hs_->LogTracer(id_, "hindsight");
+  )
 }
 
 ChildCall::~ChildCall() {}
@@ -562,9 +588,10 @@ void ChildCall::SendCall() {
 
     scope = std::make_shared<Scope>(span);
   )
-
   HINDSIGHT(
-    hindsight_log("Making child RPC call");
+    parent_->hs_->LogSpanStart(id_+1);
+    parent_->hs_->LogSpanName(id_+1, "HindsightGRPC/ChildCall/Prepare");
+    parent_->hs_->LogTracer(id_+1, "hindsight");
   )
 
   REQUESTDEBUG(
@@ -582,16 +609,16 @@ void ChildCall::SendCall() {
   REQUESTDEBUG(
     request.set_debug(parent_->request_.debug());
   )
-  HINDSIGHT(
-    request.mutable_hindsight()->set_trace_id(hindsight_get_traceid());
-    request.mutable_hindsight()->add_breadcrumb(
-        parent_->handler_->local_address);
-  )
   OPENTELEMETRY(
     // Inject the OT context into the gRPC context
     auto current_ctx = opentelemetry::context::RuntimeContext::GetCurrent();
     GrpcClientCarrier carrier(&context);
     parent_->handler_->propagator_->Inject(carrier, current_ctx);
+  )
+  HINDSIGHT(
+    request.mutable_hindsight()->set_trace_id(parent_->hs_->trace_id);
+    request.mutable_hindsight()->add_breadcrumb(
+        parent_->handler_->local_address);
   )
 
   // Start the call using the parent request's completion queue
@@ -604,9 +631,11 @@ void ChildCall::SendCall() {
 
   OPENTELEMETRY(
     span->AddEvent("Child RPC call initiated");
+    span->End();
   )
   HINDSIGHT(
-    hindsight_log("Child RPC call initiated");
+    parent_->hs_->LogSpanEvent(id_+1, "Child RPC call initiated");
+    parent_->hs_->LogSpanEnd(id_+1);
   )
 }
 

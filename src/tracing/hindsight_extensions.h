@@ -79,27 +79,30 @@ public:
 
   bool Recording();
 
-  void ReportBreadcrumb(std::string breadcrumb);
+  void ReportBreadcrumb(const std::string &breadcrumb);
 
   void LogSpanStart(uint64_t span_id);
 
   void LogSpanEnd(uint64_t span_id);
 
-  void LogSpanName(uint64_t span_id, std::string name);
+  void LogSpanName(uint64_t span_id, const std::string &name);
 
   void LogSpanParent(uint64_t span_id, uint64_t parent_id);
 
-  void LogSpanAttribute(uint64_t span_id, std::string key, const common::AttributeValue &value);
+  void LogSpanAttribute(uint64_t span_id, const std::string &key, const common::AttributeValue &value);
 
-  void LogSpanEvent(uint64_t span_id, std::string name);
+  void LogSpanEvent(uint64_t span_id, const std::string &name);
 
-  void LogSpanEventAttribute(uint64_t span_id, std::string key, const common::AttributeValue &value);
+  void LogSpanEventAttribute(uint64_t span_id, const std::string &key, const common::AttributeValue &value);
 
-  void LogSpanStatus(uint64_t span_id, int status, std::string description);
+  void LogSpanStatus(uint64_t span_id, int status, const std::string &description);
 
   void LogSpanKind(uint64_t span_id, int spankind);
 
-  void LogTracer(uint64_t span_id, std::string tracer);
+  void LogTracer(uint64_t span_id, const std::string &tracer);
+
+public:
+  uint64_t trace_id;
 
 private:
 
