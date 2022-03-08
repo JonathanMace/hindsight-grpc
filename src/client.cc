@@ -114,9 +114,16 @@ using hindsightgrpc::ExecRequest;
 using hindsightgrpc::ExecReply;
 
 bool debug;
-std::atomic_uint64_t count;
-std::atomic_uint64_t max_requests;
+uint64_t time_offset;
+uint64_t max_requests;
+std::atomic_uint64_t sent_count;
+std::atomic_uint64_t received_count;
+std::atomic_uint64_t request_time;
+std::atomic_uint64_t response_time;
 
+uint64_t now() {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+}
 class HindsightGRPCClient {
  public:
   uint64_t trace_id_seed = 1000;
@@ -125,6 +132,8 @@ class HindsightGRPCClient {
 
   // Assembles the client's payload and sends it to the server.
   void Exec(const std::string& api_name) {
+    request_time += now() - time_offset;
+    sent_count++;
     // Data we are sending to the server.
     ExecRequest request;
     request.set_api(api_name);
@@ -154,6 +163,9 @@ class HindsightGRPCClient {
 
     // Block until the next result is available in the completion queue "cq".
     while (cq_.Next(&got_tag, &ok)) {
+      response_time += now() - time_offset;
+      received_count++;
+
       // The tag in this example is the memory location of the call object
       AsyncClientCall* call = static_cast<AsyncClientCall*>(got_tag);
 
@@ -166,20 +178,18 @@ class HindsightGRPCClient {
         std::cout << "Call did not return OK status" << std::endl;
         usleep(1000000);
       }
-      count++;
 
       // Once we're complete, deallocate the call object.
       delete call;
 
       // Submit next call
-      if (max_requests == 0 || count < max_requests) {
+      if (max_requests == 0 || sent_count < max_requests) {
         std::string api_name = apis_.begin()->first;
-        Exec(api_name);  // The actual RPC call!
+        Exec(api_name); // The actual RPC call!
       } else {
         return;
       }
     }
-    std::cout << "Exiting" << std::endl;
   }
 
  private:
@@ -208,23 +218,18 @@ class HindsightGRPCClient {
   CompletionQueue cq_;
 };
 
-uint64_t now() {
-  return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-}
-
 void printthread(std::atomic_bool* alive) {
+  // print per second
   uint64_t next_print = now() + 1000;
+  uint64_t current_count = received_count;
   while (*alive) {
     while (*alive && now() < next_print) {
-      usleep(100000);
+      usleep(10000);
     }
-    uint64_t current_time = now();
-    uint64_t duration = current_time - next_print;
-    next_print = current_time + 1000;
+    std::cout << received_count - current_count << " requests/s \n";
 
-    uint64_t current_count = count;
-    count -= current_count;
-    std::cout << current_count << std::endl;
+    next_print = now() + 1000;
+    current_count = received_count;
   }
 }
 
@@ -282,7 +287,11 @@ int main(int argc, char** argv) {
 
   // Now set up the client threads
   debug = arguments.debug;
-  count = 0;
+  sent_count = 0;
+  received_count = 0;
+  request_time = 0;
+  response_time = 0;
+  time_offset = now();
   if (arguments.limit >= 0) {
     max_requests = arguments.limit;
   } else {
@@ -320,6 +329,13 @@ int main(int argc, char** argv) {
   }
   alive = false;
   printer.join();
+
+  assert(sent_count == received_count);
+
+  // cannot easily measure max and min latency because of the async nature
+  std::cout << "Average latency per request is: " 
+            << (response_time - request_time) / float(received_count)
+            << " ms\n";
 
   return 0;
 }
