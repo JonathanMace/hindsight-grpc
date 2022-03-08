@@ -42,6 +42,22 @@ cmake --build "build" --config Release
 cmake --build "build" --config Release --target install
 ```
 
+#### Thrift
+
+```
+# https://thrift.apache.org/docs/BuildingFromSource
+sudo apt-get install automake bison flex g++ git libboost-all-dev libevent-dev libssl-dev libtool make pkg-config
+wget https://dlcdn.apache.org/thrift/0.15.0/thrift-0.15.0.tar.gz
+tar -xvf thrift-0.15.0.tar.gz
+cd thrift-0.15.0
+./bootstrap.sh
+# we only build thrift C, C++ and Python libraries
+./configure --without-java --without-go
+make
+// system wise installation
+sudo make install
+```
+
 #### Opentelemetry
 
 ```
@@ -49,7 +65,7 @@ git clone -b v1.1.0 --recurse-submodules  https://github.com/open-telemetry/open
 cd opentelemetry-cpp
 mkdir build
 cd build
-cmake -DWITH_ABSEIL=ON -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=$MY_INSTALL_DIR -DCMAKE_INSTALL_PREFIX=$MY_INSTALL_DIR ..
+cmake -DWITH_ABSEIL=ON -DWITH_JAEGER=ON -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=$MY_INSTALL_DIR -DCMAKE_INSTALL_PREFIX=$MY_INSTALL_DIR ..
 make
 make install
 ```
@@ -121,6 +137,9 @@ in the topology file and match the serv argument given to the hindsigt agent.
   -n, --nocompute            Disables RPC computation, overriding the `exec`
                              value from the topology file.  This makes all RPCs
                              do no computation and return immediately.
+  -p, --otel_port=NUM        Port of the OpenTelemetry collector used to
+                             receive traces from this client. This is required
+                             for ot-jaeger.
   -t, --topology=FILE        A topology file.  This is required.  See
                              config/example_topology.json for an example.
   -x, --tracing=TRACER       Tracing to use, optional.  TRACER can be one of:

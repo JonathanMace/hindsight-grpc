@@ -6,6 +6,20 @@
           "hostname": "localhost",
           "port": "50051",
           "agent_port": "5050"
+      },
+      {
+        "name": "otel_collector",
+        "deploy_addr": "0.0.0.0",
+        "hostname": "localhost",
+        "port": "0",
+        "agent_port": "0"
+      },
+      {
+        "name": "otel_collector_remote",
+        "deploy_addr": "139.19.171.89",
+        "hostname": "maxwell09",
+        "port": "0",
+        "agent_port": "0"
       }
   ]
 }
