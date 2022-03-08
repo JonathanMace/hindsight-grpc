@@ -37,7 +37,7 @@ static struct argp_option options[] = {
   {"nocompute",  'n', 0,  0,  "Disables RPC computation, overriding the `exec` value from the topology file.  This makes all RPCs do no computation and return immediately." },
   {"topology", 't', "FILE", 0, "A topology file.  This is required.  See config/example_topology.json for an example." },
   {"addresses", 'a', "FILE", 0, "An addresses file.  This is required.  See config/example_addresses.json for an example." },
-  {"otel_collector_port", 'p', "NUM", 0, "Port of the OpenTelemetry collector used to receive traces from this client. This is required for ot-jaeger." },
+  {"otel_port", 'p', "NUM", 0, "Port of the OpenTelemetry collector used to receive traces from this client. This is required for ot-jaeger." },
   { 0 }
 };
 
