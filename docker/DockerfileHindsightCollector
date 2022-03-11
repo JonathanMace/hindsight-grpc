@@ -1,0 +1,14 @@
+FROM golang:1.17.8-buster AS build
+
+RUN mkdir -p -m 0700 /root/.ssh && ssh-keyscan gitlab.mpi-sws.org >> ~/.ssh/known_hosts
+RUN --mount=type=ssh git clone git-rts@gitlab.mpi-sws.org:cld/tracing/hindsight.git /root/hindsight
+WORKDIR /root/hindsight
+RUN cd client &&\
+    make &&\
+    make install
+RUN cd agent &&\
+    go build cmd/collector/main.go &&\
+    mv main /hindsight_collector
+
+# Todo: more configuration
+ENTRYPOINT ["/hindsight_collector"]
