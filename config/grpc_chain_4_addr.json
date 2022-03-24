@@ -1,0 +1,46 @@
+{
+    "addresses" : [
+        {
+            "name": "service1",
+            "deploy_addr": "0.0.0.0",
+            "hostname": "pinky10",
+            "port": "50050",
+            "agent_port": "5050"
+        },
+        {
+            "name": "service2",
+            "deploy_addr": "0.0.0.0",
+            "hostname": "pinky10",
+            "port": "50051",
+            "agent_port": "5051"
+        },
+        {
+            "name": "service3",
+            "deploy_addr": "0.0.0.0",
+            "hostname": "pinky11",
+            "port": "50052",
+            "agent_port": "5052"
+        },
+        {
+            "name": "service4",
+            "deploy_addr": "0.0.0.0",
+            "hostname": "pinky11",
+            "port": "50053",
+            "agent_port": "5053"
+        },
+        {
+          "name": "otel_collector",
+          "deploy_addr": "0.0.0.0",
+          "hostname": "localhost",
+          "port": "0",
+          "agent_port": "0"
+        },
+        {
+          "name": "otel_collector_remote",
+          "deploy_addr": "139.19.171.35",
+          "hostname": "pinky12",
+          "port": "0",
+          "agent_port": "0"
+        }
+    ]
+}

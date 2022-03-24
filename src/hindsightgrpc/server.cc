@@ -266,6 +266,7 @@ void Request::Proceed(bool ok) {
       }
 
       hs_->LogSpanStart(0);
+      hs_->start_time = nanos();
       hs_->LogSpanName(0, "HindsightGRPC/Exec");
       hs_->LogTracer(0, "hindsight");
       hs_->LogSpanParent(0, -1);
@@ -482,6 +483,14 @@ void Request::Proceed(bool ok) {
     HINDSIGHT(
       hs_->LogSpanEnd(2);
       hs_->LogSpanEnd(0);
+
+#ifdef latency_trigger
+      // std::cout << "duration: " << float(nanos() - hs_->start_time) / 1000000 << " ms\n";
+      // Todo: a flag to indicate calling stack and make a trigger config file
+      if (nanos() - hs_->start_time > 100) {
+        triggers_fire(&hindsight.triggers, TRIGGER_ID_HEAD_BASED_SAMPLING, hs_->trace_id, hs_->trace_id);
+      }
+#endif
     )
 
     // Once in the FINISH state, deallocate ourselves (CallData).
