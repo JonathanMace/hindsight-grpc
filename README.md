@@ -46,10 +46,10 @@ cmake --build "build" --config Release --target install
 
 ```
 # https://thrift.apache.org/docs/BuildingFromSource
-sudo apt-get install automake bison flex g++ git libboost-all-dev libevent-dev libssl-dev libtool make pkg-config
-wget https://dlcdn.apache.org/thrift/0.15.0/thrift-0.15.0.tar.gz
-tar -xvf thrift-0.15.0.tar.gz
-cd thrift-0.15.0
+sudo apt-get install automake bison flex g++ git libboost-all-dev libevent-dev libssl-dev libtool make pkg-config qt5-default libcurl4-gnutls-dev
+wget https://dlcdn.apache.org/thrift/0.16.0/thrift-0.16.0.tar.gz
+tar -xvf thrift-0.16.0.tar.gz
+cd thrift-0.16.0
 ./bootstrap.sh
 # we only build thrift C, C++ and Python libraries
 ./configure --without-java --without-go
