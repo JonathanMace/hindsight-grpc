@@ -1,0 +1,40 @@
+FROM hindsight_grpc_setup:latest
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+ENV MY_INSTALL_DIR=/root/.local
+RUN mkdir MY_INSTALL_DIR
+ENV PATH="$MY_INSTALL_DIR/bin:$PATH"
+
+COPY ./ /root/hindsight-grpc
+WORKDIR /root/hindsight-grpc
+RUN mv hindsight ../
+
+WORKDIR /root/hindsight
+RUN cd client &&\
+    make &&\
+    make install
+RUN cd agent &&\
+    go build cmd/agent2/main.go &&\
+    mv main /hindsight_agent
+
+WORKDIR /root/hindsight-grpc
+RUN mkdir build &&\
+    cd build &&\
+    cmake \
+    -DCMAKE_PREFIX_PATH=$MY_INSTALL_DIR \
+    -DCMAKE_BUILD_TYPE=Release \
+    .. &&\
+    make
+
+RUN apt-get -y update &&\
+    apt-get -y install apt-file &&\
+    apt-file update &&\
+    apt-get install -y vim &&\
+    apt-get install -y supervisor
+
+WORKDIR /root/hindsight-grpc
+RUN python3 gen_hindsight_config.py &&\
+    cp hindsight_conf/* /etc/hindsight_conf
+
+WORKDIR /root/hindsight-grpc/build
