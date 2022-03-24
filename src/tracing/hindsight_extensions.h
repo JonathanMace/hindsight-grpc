@@ -81,6 +81,8 @@ public:
 
   void ReportBreadcrumb(const std::string &breadcrumb);
 
+  void Trigger(int queue_id);
+
   void LogSpanStart(uint64_t span_id);
 
   void LogSpanEnd(uint64_t span_id);

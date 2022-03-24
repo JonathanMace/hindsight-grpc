@@ -134,6 +134,7 @@ in the topology file and match the serv argument given to the hindsigt agent.
                              config/example_addresses.json for an example.
   -c, --concurrency=NUM      The server concurrency, ie the number of request
                              processing threads to run
+  -f, --trigger=ID:P         Install a trigger for queue ID with probability P.
   -n, --nocompute            Disables RPC computation, overriding the `exec`
                              value from the topology file.  This makes all RPCs
                              do no computation and return immediately.
@@ -163,6 +164,8 @@ in the topology file and match the serv argument given to the hindsigt agent.
 ***Disabling Computation.***  Servers will perform some dummy computation according to the `exec` value specified in the topology file.  `exec` roughly corresponds to cpu-milliseconds.  When starting a server, you can use the `--nocompute` flag to disable the dummy computation entirely, making RPCs basic request-response.
 
 ***Choosing a tracer.***  The server is instrumented with OpenTracing and there are several OpenTracing tracers you can choose from by specifying the `--tracing` flag.  By specifying `--tracing=ot-hindsight` you can use Hindsight's OpenTelemetry integration.  Alternatively, by specifying `--tracing=hindsight` you can use Hindsight's direct (non-OpenTelemetry) instrumentation.  We recommend using `--tracing=hindsight` instead of `--tracing=ot-hindsight`.
+
+***Firing triggers.***  You can install triggers in a server to randomly fire with a specific probability.  You can add more than one trigger.  Use the `--trigger` flag to do so.  `--trigger=7:0.5` will install a trigger for queue ID `7` with probability `0.5`.  By default no triggers are installed.  If OpenTelemetry is being used, then when a trigger is fired, it will add two attributes to the span: one with key `Trigger` and one with key `TriggerQueue{$QUEUEID}`, both with value queue ID.  For example, if the trigger `7` fires, we will get a span with `Trigger`:`7` and `TriggerQueue7`:`7`.  The reason for multiple attributes is to handle the case where we have multiple triggers installed.
 
 ### Running a Client
 

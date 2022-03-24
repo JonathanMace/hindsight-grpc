@@ -38,6 +38,10 @@ void HindsightTraceState::ReportBreadcrumb(const std::string &breadcrumb) {
   breadcrumbs_add(&hindsight.breadcrumbs, ts.header.trace_id, breadcrumb.c_str());
 }
 
+void HindsightTraceState::Trigger(int queue_id) {
+  hindsight_trigger_manual(trace_id, queue_id);
+}
+
 bool HindsightTraceState::Recording() {
   return ts.recording;
 }
@@ -84,6 +88,11 @@ void HindsightTraceState::LogSpanAttribute(uint64_t span_id, const std::string &
     char copy[breadcrumb.size()+1];
     strcpy(copy, (char*) breadcrumb.data());
     ReportBreadcrumb(std::string(copy, breadcrumb.size()));
+  }
+
+  if (key == "Trigger" && nostd::holds_alternative<int>(value)) {
+    const int &queue_id = nostd::get<int>(value);
+    Trigger(queue_id);
   }
 
   Event ek{EventType::kAttributeKey, span_id, 0, key.size()};

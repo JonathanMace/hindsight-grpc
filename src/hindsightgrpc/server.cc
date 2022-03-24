@@ -76,8 +76,23 @@ void set_opentelemetry_enabled(bool is_enabled) {
 }
 
 ServerImpl::ServerImpl(ServiceConfig config, std::map<std::string,
-  AddressInfo> addresses, bool nocompute) : alive(true), clients(),
-  config(config), addresses(addresses), nocompute_(nocompute) {}
+  AddressInfo> addresses, bool nocompute, std::map<int, float> triggers) : alive(true), clients(),
+  config(config), addresses(addresses), nocompute_(nocompute) {
+  for (auto &p : triggers) {
+    // trigger probabilities are typically small (e.g. 0.1, 0.01) so
+    // we don't use, e.g. rand() % p to decide to trigger. instead we
+    // use rand() < RAND_MAX * p
+    int queue_id = p.first;
+    float trigger_probability = p.second;
+    uint64_t trigger_below;
+    if (trigger_probability <= 0) trigger_below = 0;
+    else if (trigger_probability >= 1) trigger_below = UINT64_MAX;
+    else {
+      trigger_below = RAND_MAX / (uint64_t) round(1.0/trigger_probability);
+    }
+    this->triggers[queue_id] = trigger_below;
+  }
+}
 
 ServerImpl::~ServerImpl() {
   Shutdown();
@@ -423,6 +438,32 @@ void Request::Proceed(bool ok) {
           std::cout << "[DEBUG] Request complete\n";
         }
       )
+    }
+
+    // Do triggers here
+    for (auto &p : handler_->server_->triggers) {
+      int queue_id = p.first;
+      uint64_t trigger_threshold = p.second;
+      if (rand() >= trigger_threshold) continue;
+
+      OPENTELEMETRY(
+        std::string trigger_name = "TriggerQueue" + std::to_string(queue_id);
+        span->SetAttribute(trigger_name, queue_id);
+        span->SetAttribute("Trigger", queue_id);
+      )
+
+      HINDSIGHT(
+        std::string trigger_name = "TriggerQueue" + std::to_string(queue_id);
+        hs_->LogSpanAttribute(2, trigger_name, queue_id);
+        hs_->LogSpanAttribute(2, "Trigger", queue_id);
+      )
+
+      REQUESTDEBUG(
+        if (request_.debug()) {
+          std::cout << "[DEBUG] Triggering for queue " << queue_id << std::endl;
+        }
+      )
+
     }
 
     OPENTELEMETRY(

@@ -7,6 +7,7 @@
 #include "tracing/opentelemetry.h"
 #include "tracing/hindsight_opentelemetry.h"
 #include <map>
+#include <string>
 #include <argp.h>
 
 
@@ -34,6 +35,7 @@ static struct argp_option options[] = {
                                    "`ot-jaeger` OpenTelemetry configured with Jaeger -- not currently implemented.  "
                                    "`ot-local` Logs OpenTelemetry spans to a small in-memory ring buffer.  "
                                    "`ot-hindsight` Hindsight's OpenTelemetry tracer.  It's better to use hindsight than ot-hindsight."},
+  {"trigger",  'f', "ID:P",  0,  "Install a trigger for queue ID with probability P.  " },
   {"nocompute",  'n', 0,  0,  "Disables RPC computation, overriding the `exec` value from the topology file.  This makes all RPCs do no computation and return immediately." },
   {"topology", 't', "FILE", 0, "A topology file.  This is required.  See config/example_topology.json for an example." },
   {"addresses", 'a', "FILE", 0, "An addresses file.  This is required.  See config/example_addresses.json for an example." },
@@ -49,6 +51,7 @@ struct arguments {
   char* topology_filename;
   char* addresses_filename;
   int otel_collector_port;
+  std::map<int, float> triggers;
 };
 
 static error_t parse_opt (int key, char *arg, struct argp_state *state) {
@@ -68,6 +71,22 @@ static error_t parse_opt (int key, char *arg, struct argp_state *state) {
     case 't':
       arguments->topology_filename = arg;
       break;
+    case 'f': {
+      std::string s = std::string(arg);
+      std::string delimiter = ":";
+      size_t pos = s.find(delimiter);
+      if (pos == std::string::npos) {
+        std::cout << "Invalid trigger " << s << " -- expected form is QUEUEID:PROBABILITY e.g. 7:0.5" << std::endl;
+        argp_usage(state);
+      } else {
+        std::string queue_id_str = s.substr(0, pos);
+        std::string trigger_probability_str = s.substr(pos+1, s.size());
+        int queue_id = atoi(queue_id_str.c_str());
+        float trigger_probability = atof(trigger_probability_str.c_str());
+        arguments->triggers[queue_id] = trigger_probability;
+      }
+      break;
+    }
     case 'a':
       arguments->addresses_filename = arg;
       break;
@@ -216,8 +235,13 @@ int main(int argc, char** argv) {
     return 1;
   }
 
+  // Print the triggers
+  for (auto &p : arguments.triggers) {
+    std::cout << "Trigger " << p.first << "=" << p.second << std::endl;
+  }
+
   // Start the server
-  hindsightgrpc::ServerImpl server(service_config, addresses, arguments.nocompute);
+  hindsightgrpc::ServerImpl server(service_config, addresses, arguments.nocompute, arguments.triggers);
   server.Run(arguments.server_threads);
   server.Join();
 
