@@ -126,7 +126,6 @@ uint64_t now() {
 }
 class HindsightGRPCClient {
  public:
-  uint64_t trace_id_seed = 1000;
   uint64_t min_latency = 0xFFFFFFFFFFFFFFFF;
   uint64_t max_latency = 0;
   double avg_latency = 0;
@@ -146,7 +145,7 @@ class HindsightGRPCClient {
     ExecRequest request;
     request.set_api(api_name);
     request.set_debug(debug);
-    uint64_t trace_id = trace_id_seed++;
+    uint64_t trace_id = (((uint64_t) rand()) << 32) + rand();
     request.mutable_hindsight()->set_trace_id(trace_id);
 
     // Call object to store rpc data
