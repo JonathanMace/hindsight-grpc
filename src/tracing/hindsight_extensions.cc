@@ -16,6 +16,14 @@ extern "C" {
 namespace common    = opentelemetry::common;
 namespace nostd = opentelemetry::nostd;
 
+uint64_t ticks() {
+    unsigned int lo, hi;
+
+    // RDTSC copies contents of 64-bit TSC into EDX:EAX
+    asm volatile("rdtsc" : "=a" (lo), "=d" (hi));
+    return (unsigned long long)hi << 32 | lo;
+}
+
 HindsightTraceState::HindsightTraceState(uint64_t trace_id) : ts({false}), trace_id(trace_id) {
   DEBUGHINDSIGHT(
     std::cout << "New HindsightTraceState " << trace_id << std::endl;
@@ -50,7 +58,7 @@ void HindsightTraceState::LogSpanStart(uint64_t span_id) {
   DEBUGHINDSIGHT(
     std::cout << "LogSpanStart " << span_id << std::endl;
   )
-  Event e{EventType::kSpanStart, span_id, nanos(), 0};
+  Event e{EventType::kSpanStart, span_id, ticks(), 0};
   WriteEvent(e);
 }
 
@@ -58,7 +66,7 @@ void HindsightTraceState::LogSpanEnd(uint64_t span_id) {
   DEBUGHINDSIGHT(
     std::cout << "LogSpanEnd " << span_id << std::endl;
   )
-  Event e{EventType::kSpanEnd, span_id, nanos(), 0};
+  Event e{EventType::kSpanEnd, span_id, ticks(), 0};
   WriteEvent(e);
 }
 
@@ -106,7 +114,7 @@ void HindsightTraceState::LogSpanEvent(uint64_t span_id, const std::string &name
   DEBUGHINDSIGHT(
     std::cout << "LogSpanEvent " << span_id << " " << name << std::endl;
   )
-  Event e{EventType::kEvent, span_id, nanos(), name.size()};
+  Event e{EventType::kEvent, span_id, ticks(), name.size()};
   WriteEvent(e, (char*) name.c_str());
 }
 
@@ -125,7 +133,7 @@ void HindsightTraceState::LogSpanStatus(uint64_t span_id, int status, const std:
   DEBUGHINDSIGHT(
     std::cout << "LogSpanStatus " << span_id << " " << status << " " << description << std::endl;
   )
-  Event es{EventType::kStatus, span_id, nanos(), sizeof(status)};
+  Event es{EventType::kStatus, span_id, ticks(), sizeof(status)};
   WriteEvent(es, (char*) &status);
 
   Event ed{EventType::kStatusDescription, span_id, 0, description.size()};
