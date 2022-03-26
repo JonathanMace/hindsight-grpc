@@ -77,7 +77,7 @@ find_package(Thrift QUIET)
 
 # Targets greeter_[async_](client|server)
 foreach(_target
-  client server)
+  client server process)
   add_executable(${_target} "src/${_target}.cc" ${CPP_FILES})
   target_include_directories(${_target} PRIVATE ${OPENTELEMETRY_CPP_INCLUDE_DIRS})
   target_link_libraries(${_target}
