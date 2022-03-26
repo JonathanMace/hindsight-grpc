@@ -235,6 +235,39 @@ Then run a client:
 ./client --t ../config/example_topology.json  -a ../config/example_addresses.json service1
 ```
 
+### Calculating trace completeness
+
+To calculate trace completeness, make sure Hindsight's collector is persisting the trace data to disk (see the instructions [here](https://gitlab.mpi-sws.org/cld/tracing/hindsight/-/blob/main/docs/collector.md)).
+
+Once the data is written to disk, you can use the `./process` utility to calculate trace completion, using as input the file outputted by the Hindsight collector.
+
+```
+./process $TRACEFILENAME
+```
+
+You will see output like this:
+
+```
+$ ./process /local/traces.out
+Processing /local/traces.out
+Read 427368 buffers from /local/traces.out
+54347 traces total
+Status 0: 52495 (96.59%) [Valid]
+Status 6: 1852 (3.41%) [The number of RPCs executed did not match the number of child calls made.]
+```
+
+There are also some extra options for verbose output:
+
+```
+Usage: process [OPTION...] FILENAME
+Process data received by Hindsight's backend into traces and calculate trace
+completion.  Takes as argument the collector data file
+
+  -d, --debug                Print debug information.  Spammy.
+  -w, --warn                 Print information about malformed traces.
+  -?, --help                 Give this help list
+      --usage                Give a short usage message
+```
 
 
 ### Explanation of topology file
