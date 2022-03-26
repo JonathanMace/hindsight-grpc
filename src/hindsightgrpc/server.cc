@@ -255,7 +255,8 @@ void Request::Proceed(bool ok) {
 
         for (int i = 0; i < hindsight_context.breadcrumb_size(); i++) {
           std::string breadcrumb = hindsight_context.breadcrumb(i);
-          hs_->ReportBreadcrumb(breadcrumb);
+          // hs_->ReportBreadcrumb(breadcrumb);
+          hs_->LogSpanAttribute(0, "Breadcrumb", breadcrumb);
         }
       } else {
         hs_ = std::make_shared<HindsightTraceState>((uint64_t) rand());
@@ -646,7 +647,7 @@ void ChildCall::SendCall() {
     childcall_span->AddEvent("Making child RPC call");
 
     span = parent_->handler_->tracer_->StartSpan("HindsightGRPC/ChildCall/Prepare");
-    span->SetAttribute("Destination", outcall_->get_unique_name());
+    span->SetAttribute("Destination", outcall_->get_service_name());
     span->SetAttribute("Breadcrumb", outcall_->get_breadcrumb());
     span->SetAttribute("API", outcall_->get_api_name());
 
@@ -658,6 +659,9 @@ void ChildCall::SendCall() {
     parent_->hs_->LogTracer(id_+1, "hindsight");
     parent_->hs_->LogSpanParent(id_+1, id_);
     parent_->hs_->LogSpanKind(id_+1, 0);
+    parent_->hs_->LogSpanAttribute(id_+1, "Destination", outcall_->get_service_name());
+    parent_->hs_->LogSpanAttribute(id_+1, "Breadcrumb", outcall_->get_breadcrumb());
+    parent_->hs_->LogSpanAttribute(id_+1, "API", outcall_->get_api_name());
   )
 
   REQUESTDEBUG(
