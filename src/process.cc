@@ -20,19 +20,32 @@ static char doc[] = "Process data received by Hindsight's backend into traces an
 static char args_doc[] = "FILENAME";
 
 static struct argp_option options[] = {
+  {"debug",  'd', 0,  0,  "Print debug information.  Spammy." },
+  {"warn",  'w', 0,  0,  "Print information about malformed traces." },
   { 0 }
 };
 
 struct arguments {
+  bool debug;
+  bool warn;
   std::string inputfile;
   std::string outputfile;
 };
+
+bool debug = false;
+bool warn = false;
 
 static error_t parse_opt (int key, char *arg, struct argp_state *state) {
   struct arguments *arguments = (struct arguments*) state->input;
 
   switch (key)
     {
+    case 'd':
+      arguments->debug = true;
+      break;
+    case 'w':
+      arguments->warn = true;
+      break;
     case ARGP_KEY_ARG:
       if (state->arg_num >= 1)
         /* Too many arguments. */
@@ -144,7 +157,6 @@ RawHindsightBuffer* readNextBuffer(std::fstream &f) {
   char* agentbuf;
   int agentsize = readLengthPrefixed(f, agentbuf);
   if (agentsize == 0) {
-    std::cout << "Reached EOF" << std::endl;
     return nullptr;
   }
   std::string agent = std::string(agentbuf, agentsize);
@@ -153,12 +165,13 @@ RawHindsightBuffer* readNextBuffer(std::fstream &f) {
   char* buf;
   int bufsize = readLengthPrefixed(f, buf);
   if (bufsize == 0) {
-    std::cout << "Reached EOF" << std::endl;
     return nullptr;
   }
 
   if (bufsize < 32) {
-    std::cout << "Warning: invalid buffer encountered, with size " << bufsize << std::endl;
+    if (warn) {
+      std::cout << "Warning: invalid buffer encountered, with size " << bufsize << std::endl;
+    }
     free(buf);
     return nullptr;
   }
@@ -166,23 +179,22 @@ RawHindsightBuffer* readNextBuffer(std::fstream &f) {
   return new RawHindsightBuffer(agent, buf, bufsize);
 }
 
-std::vector<RawHindsightBuffer*> readBuffers(std::string filename) {
+void readBuffers(std::string filename, std::vector<RawHindsightBuffer*> &buffers) {
   std::fstream f(filename, std::ios_base::in);
 
   f.seekg(0, std::ios::end);
   size_t length = f.tellg();
   f.seekg(0, std::ios::beg);
-  std::cout << filename << " has length " << length << std::endl;
+  if (debug) {
+    std::cout << filename << " has length " << length << std::endl;
+  }
 
-  std::vector<RawHindsightBuffer*> buffers;
   while (f.peek() != EOF) {
     RawHindsightBuffer* b = readNextBuffer(f);
     if (b != nullptr) {
       buffers.push_back(b);
     }
   }
-
-  return buffers;
 }
 
 /* A single entry of a trace.  Corresponds to an Event in hindsight_extensions,
@@ -252,7 +264,9 @@ TraceStatus groupAndConcatenate(
       std::vector<RawHindsightBuffer*> &buffers,
       std::vector<CombinedBuffer*> &combined
     ) {
-    std::cout << "Agent " << agent << " has " << buffers.size() << " buffers" << std::endl;
+    if (debug) {
+      std::cout << "Agent " << agent << " has " << buffers.size() << " buffers" << std::endl;
+    }
 
     std::map<int, RawHindsightBuffer*> lookup;
     for (auto &buf : buffers) {
@@ -260,11 +274,15 @@ TraceStatus groupAndConcatenate(
       if (lookup.find(id) != lookup.end()) {
         // TODO? In principle we can deal with duplicate buffer IDs, but it's rare enough
         //   that for now we can ignore it.
-        std::cout << "Duplicate " << id << " found" << std::endl;
+        if (warn) {
+          std::cout << "Duplicate " << id << " found" << std::endl;
+        }
         return TraceStatus::kDuplicateBufferID;
       } else {
         lookup[id] = buf;
-        std::cout << " " << id << " length:" << buf->size << std::endl;
+        if (debug) {
+          std::cout << " " << id << " length:" << buf->size << std::endl;
+        }
       }
     }
 
@@ -278,12 +296,16 @@ TraceStatus groupAndConcatenate(
         roots.push_back(buf);
       } else {
         if (lookup.find(prev_id) == lookup.end()) {
-          std::cout << "Buffer " << id << " missing parent " << prev_id << std::endl;
+          if (warn) {
+            std::cout << "Buffer " << id << " missing parent " << prev_id << std::endl;
+          }
           return TraceStatus::kMissingPrevBuffer;
         } else {
           auto &prev = lookup[prev_id];
           if (prev->next != nullptr) {
-            std::cout << "Multiple buffers think " << prev_id << " is its parent" << std::endl;
+            if (warn) {
+              std::cout << "Multiple buffers think " << prev_id << " is its parent" << std::endl;
+            }
             return TraceStatus::kMultipleNextBuffers;
           } else {
             buf->prev = prev;
@@ -293,7 +315,9 @@ TraceStatus groupAndConcatenate(
       }
     }
 
-    std::cout << roots.size() << " roots" << std::endl;
+    if (debug) {
+      std::cout << roots.size() << " roots" << std::endl;
+    }
 
     for (RawHindsightBuffer* buf : roots) {
       std::vector<RawHindsightBuffer*> bufs_to_concat;
@@ -304,9 +328,11 @@ TraceStatus groupAndConcatenate(
       combined.push_back(new CombinedBuffer(agent, bufs_to_concat));
     }
 
-    std::cout << "Combined " << buffers.size() << " buffers into " << combined.size() << std::endl;
-    for (auto &cmb : combined) {
-      std::cout << cmb->size << std::endl;
+    if (debug) {
+      std::cout << "Combined " << buffers.size() << " buffers into " << combined.size() << std::endl;
+      for (auto &cmb : combined) {
+        std::cout << cmb->size << std::endl;
+      }
     }
 
     return TraceStatus::kValid;
@@ -340,7 +366,9 @@ TraceStatus makeTrace(
       return status;
     }
 
-    std::cout << "Extracted " << entries.size() << " entries from " << cmb->agent << std::endl;
+    if (debug) {
+      std::cout << "Extracted " << entries.size() << " entries from " << cmb->agent << std::endl;
+    }
 
     /* Attributes are recorded as two events - one for the key, followed by one for the value */
     std::vector<int> breadcrumb_entries;
@@ -389,14 +417,16 @@ TraceStatus makeTrace(
     }
   }
 
+  /* All calls are expected to show up on the sender and receiver side */
   if (receiver_side_calls.size() != sender_side_calls.size()) {
     return TraceStatus::kMissingChildCalls;
   }
-
   for (auto &p : sender_side_calls) {
     auto it = receiver_side_calls.find(p.first);
     if (it == receiver_side_calls.end() || p.second != it->second) {
-      std::cout << "Call missing: " << p.first.first << " -> " << p.first.second << std::endl;
+      if (warn) {
+        std::cout << "Call missing: " << p.first.first << " -> " << p.first.second << std::endl;
+      }
       return TraceStatus::kMissingChildCalls;
     }
   }
@@ -405,39 +435,55 @@ TraceStatus makeTrace(
 }
 
 void process(std::string filename) {
-  std::vector<RawHindsightBuffer*> buffers = readBuffers(filename);
-  std::vector<CombinedBuffer*> combined;
+  std::vector<RawHindsightBuffer*> buffers;
 
-
+  readBuffers(filename, buffers);
   std::cout << "Read " << buffers.size() << " buffers from " << filename << std::endl;
 
-  for (auto &buffer : buffers) {
-    std::cout << buffer->str() << std::endl;
+  /* A file might contain buffers from multiple traces */
+  std::map<uint64_t, std::vector<RawHindsightBuffer*>> grouped;
+  for (auto &buf : buffers) {
+    grouped[buf->header->trace_id].push_back(buf);
+  }
+  std::cout << grouped.size() << " traces total" << std::endl;
+
+  std::map<int, int> statuses;
+  for (auto &p : grouped) {
+    std::vector<CombinedBuffer*> combined;
+
+    TraceStatus status = makeTrace(p.second, combined);
+    if (debug || (warn && status != TraceStatus::kValid)) {
+      std::cout << "Trace " << p.first << " status is " <<  ((int) status) << ": " << traceStatusDescription(status) << std::endl;
+    }
+    statuses[(int) status]++;
+
+    for (auto &cmb : combined) {
+      delete cmb;
+    }
   }
 
-  TraceStatus status = makeTrace(buffers, combined);
-  std::cout << "Trace status is " <<  ((int) status) << ": " << traceStatusDescription(status) << std::endl;
-
-  for (auto &cmb : combined) {
-    delete cmb;
+  for (auto &p : statuses) {
+    float pct = (100 * p.second) / (float) grouped.size();
+    printf("Status %d: %d (%.2f%%)", p.first, p.second, pct);
+    std::cout << " [" << traceStatusDescription((TraceStatus) p.first) << "]" <<  std::endl;
   }
 
   for (auto &raw : buffers) {
     delete raw;
   }
-
-
-  // Group data by agent, then foreach
-  // Group then into linked lists, ensure all known data is present
-
 }
 
 int main(int argc, char** argv) {
 
   struct arguments arguments;
+  arguments.debug = false;
+  arguments.warn = false;
 
   /* Parse the arguments */
   argp_parse (&argp, argc, argv, 0, 0, &arguments);
+
+  debug = arguments.debug;
+  warn = arguments.warn || arguments.debug;
 
   std::cout << "Processing " << arguments.inputfile << std::endl;
   process(arguments.inputfile);
