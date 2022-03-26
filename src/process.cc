@@ -74,28 +74,70 @@ int readLengthPrefixed(std::fstream &f, char* &dst) {
   return size;
 }
 
+enum class TraceStatus {
+  kValid = 0,
+  kMissingPrevBuffer,
+  kMultipleNextBuffers,
+  kPrematureEndOfSlice,
+  kDuplicateBufferID,
+  kEmptyTrace,
+  kMissingChildCalls,
+  kMissingBreadcrumbValue,
+  kMissingSpanStart,
+  kMissingSpanEnd
+};
+
+static std::map<TraceStatus,std::string> const statuses = {
+  {TraceStatus::kValid, "Valid"},
+  {TraceStatus::kMissingPrevBuffer, "A buffer references another buffer that doesn't exist"},
+  {TraceStatus::kMultipleNextBuffers, "Multiple buffers have the same buffer marked as prev (this is a special case we don't currently handle)"},
+  {TraceStatus::kPrematureEndOfSlice, "Buffers ended with a partial fragment of trace data"},
+  {TraceStatus::kDuplicateBufferID, "Multiple buffers have the same buffer ID (this is a special case we don't currently handle)"},
+  {TraceStatus::kEmptyTrace, "The trace somehow contained no RPC calls"},
+  {TraceStatus::kMissingChildCalls, "The number of RPCs executed did not match the number of child calls made."},
+  {TraceStatus::kMissingBreadcrumbValue, "The span attributes weren't formatted correctly."},
+  {TraceStatus::kMissingSpanStart, "Span was ended but not started."},
+  {TraceStatus::kMissingSpanEnd, "Span was started but not ended."}
+};
+
+inline std::string traceStatusDescription(TraceStatus status) {
+  auto it = statuses.find(status);
+  if (it != statuses.end()) {
+    return it->second;
+  } else {
+    return "";
+  }
+}
+
+
 class RawHindsightBuffer {
 public:
-  std::string source_agent;
+  std::string agent;
   TraceHeader* header;
-  size_t size;
   char* buf;
+  size_t size;
+  RawHindsightBuffer* next;
+  RawHindsightBuffer* prev;
+
+  RawHindsightBuffer(std::string &agent, char* buf, size_t size) 
+    : agent(agent), buf(buf), size(size), next(nullptr), prev(nullptr), header((TraceHeader*) buf) {
+  }
+
+  ~RawHindsightBuffer() {
+    if (buf != nullptr) {
+      free(buf);
+    }
+  }
 
   std::string str() {
     std::stringstream s;
     s << "Buffer[";
-    s << "Agent=" << source_agent;
+    s << "Agent=" << agent;
     s << ", TraceID=" << header->trace_id;
     s << ", N=" << header->buffer_number;
     s << "]";
     return s.str();
   }
-};
-
-class RawHindsightTrace {
-public:
-  
-
 };
 
 RawHindsightBuffer* readNextBuffer(std::fstream &f) {
@@ -105,29 +147,23 @@ RawHindsightBuffer* readNextBuffer(std::fstream &f) {
     std::cout << "Reached EOF" << std::endl;
     return nullptr;
   }
+  std::string agent = std::string(agentbuf, agentsize);
+  free(agentbuf);
 
   char* buf;
   int bufsize = readLengthPrefixed(f, buf);
   if (bufsize == 0) {
     std::cout << "Reached EOF" << std::endl;
-    free(agentbuf);
     return nullptr;
   }
 
   if (bufsize < 32) {
     std::cout << "Warning: invalid buffer encountered, with size " << bufsize << std::endl;
-    free(agentbuf);
     free(buf);
     return nullptr;
   }
 
-  RawHindsightBuffer* b = new RawHindsightBuffer();
-  b->source_agent = std::string(agentbuf, agentsize);
-  b->size = bufsize;
-  b->buf = buf;
-  b->header = (TraceHeader*) b->buf;
-
-  return b;
+  return new RawHindsightBuffer(agent, buf, bufsize);
 }
 
 std::vector<RawHindsightBuffer*> readBuffers(std::string filename) {
@@ -149,14 +185,251 @@ std::vector<RawHindsightBuffer*> readBuffers(std::string filename) {
   return buffers;
 }
 
+/* A single entry of a trace.  Corresponds to an Event in hindsight_extensions,
+but additionally includes the agent where the data was reported, and a slice ID */
+class TraceEntry {
+public:
+  Event header;
+  char* payload;
+
+  std::string stringvalue() {
+    return std::string(payload, header.size);
+  }
+};
+
+/* Combines multiple sequential buffers into a single contiguous one, and drops the trace headers from each buffer */
+class CombinedBuffer {
+public:
+  std::string agent;
+  size_t size;
+  char* buf;
+
+  CombinedBuffer(const std::string &agent, std::vector<RawHindsightBuffer*> &buffers) : agent(agent), size(0), buf(nullptr) {
+    for (auto &raw : buffers) {
+      size += raw->size - sizeof(TraceHeader);
+    }    
+    buf = (char*) malloc(size);
+    size_t offset = 0;
+    for (auto &raw : buffers) {
+      size_t copy_size = raw->size - sizeof(TraceHeader);
+      std::memcpy(buf + offset, raw->buf + sizeof(TraceHeader), copy_size);
+      offset += copy_size;
+    }
+  }
+  ~CombinedBuffer() {
+    if (buf != nullptr) {
+      free(buf);
+    }
+  }
+
+  TraceStatus extractEntries(std::vector<TraceEntry> &dst) {
+    std::vector<TraceEntry> entries;
+    size_t offset = 0;
+    while (offset < size) {
+      if (offset + sizeof(Event) > size) {
+        return TraceStatus::kPrematureEndOfSlice;
+      }
+      TraceEntry entry;
+      entry.header = *((Event*) (this->buf + offset));
+      offset += sizeof(Event);
+      entry.payload = this->buf + offset;
+      if (offset + entry.header.size > this->size) {
+        return TraceStatus::kPrematureEndOfSlice;
+      }
+      offset += entry.header.size;
+      dst.push_back(entry);
+    }
+    return TraceStatus::kValid;
+  }
+
+};
+
+/*
+Processes all of the buffers received from a given agent.
+*/
+TraceStatus groupAndConcatenate(
+      const std::string &agent, 
+      std::vector<RawHindsightBuffer*> &buffers,
+      std::vector<CombinedBuffer*> &combined
+    ) {
+    std::cout << "Agent " << agent << " has " << buffers.size() << " buffers" << std::endl;
+
+    std::map<int, RawHindsightBuffer*> lookup;
+    for (auto &buf : buffers) {
+      int id = buf->header->buffer_id;
+      if (lookup.find(id) != lookup.end()) {
+        // TODO? In principle we can deal with duplicate buffer IDs, but it's rare enough
+        //   that for now we can ignore it.
+        std::cout << "Duplicate " << id << " found" << std::endl;
+        return TraceStatus::kDuplicateBufferID;
+      } else {
+        lookup[id] = buf;
+        std::cout << " " << id << " length:" << buf->size << std::endl;
+      }
+    }
+
+    std::vector<RawHindsightBuffer*> roots;
+
+    for (auto &buf : buffers) {
+      int id = buf->header->buffer_id;
+      int prev_id = buf->header->prev_buffer_id;
+
+      if (id == prev_id) {
+        roots.push_back(buf);
+      } else {
+        if (lookup.find(prev_id) == lookup.end()) {
+          std::cout << "Buffer " << id << " missing parent " << prev_id << std::endl;
+          return TraceStatus::kMissingPrevBuffer;
+        } else {
+          auto &prev = lookup[prev_id];
+          if (prev->next != nullptr) {
+            std::cout << "Multiple buffers think " << prev_id << " is its parent" << std::endl;
+            return TraceStatus::kMultipleNextBuffers;
+          } else {
+            buf->prev = prev;
+            prev->next = buf;
+          }
+        }
+      }
+    }
+
+    std::cout << roots.size() << " roots" << std::endl;
+
+    for (RawHindsightBuffer* buf : roots) {
+      std::vector<RawHindsightBuffer*> bufs_to_concat;
+      while (buf != nullptr) {
+        bufs_to_concat.push_back(buf);
+        buf = buf->next;
+      }
+      combined.push_back(new CombinedBuffer(agent, bufs_to_concat));
+    }
+
+    std::cout << "Combined " << buffers.size() << " buffers into " << combined.size() << std::endl;
+    for (auto &cmb : combined) {
+      std::cout << cmb->size << std::endl;
+    }
+
+    return TraceStatus::kValid;
+}
+
+
+TraceStatus makeTrace(
+    std::vector<RawHindsightBuffer*> &buffers,
+    std::vector<CombinedBuffer*> &combined
+  ) {
+  std::map<std::string, std::vector<RawHindsightBuffer*>> buffers_by_agent;
+  for (auto &buffer : buffers) {
+    buffers_by_agent[buffer->agent].push_back(buffer);
+  }
+
+  for (auto &p : buffers_by_agent) {
+    TraceStatus status = groupAndConcatenate(p.first, p.second, combined);
+    if (status != TraceStatus::kValid) {
+      return status;
+    }
+  }
+
+  /* Each call between RPC servers is recorded as a breadcrumb on the sender and the receiver */
+  std::map<std::pair<std::string, std::string>, int> sender_side_calls;
+  std::map<std::pair<std::string, std::string>, int> receiver_side_calls;
+
+  for (auto &cmb : combined) {
+    std::vector<TraceEntry> entries;
+    TraceStatus status = cmb->extractEntries(entries);
+    if (status != TraceStatus::kValid) {
+      return status;
+    }
+
+    std::cout << "Extracted " << entries.size() << " entries from " << cmb->agent << std::endl;
+
+    /* Attributes are recorded as two events - one for the key, followed by one for the value */
+    std::vector<int> breadcrumb_entries;
+    for (int i = 0; i < entries.size(); i++) {
+      auto &entry = entries[i];
+      if (entry.header.type != EventType::kAttributeKey) continue;
+      if (entry.stringvalue() != "Breadcrumb") continue;
+      breadcrumb_entries.push_back(i+1);
+    }
+
+    /* All calls are expected to show up on both the sender and receiver side */
+    for (auto &i : breadcrumb_entries) {
+      if (i >= entries.size()) {
+        return TraceStatus::kMissingBreadcrumbValue;
+      }
+      auto &entry = entries[i];
+      std::string breadcrumb = entry.stringvalue();
+      if (entry.header.type != EventType::kAttributeValue) {
+        return TraceStatus::kMissingBreadcrumbValue;
+      }
+      if (entry.header.span_id == 0) {
+        receiver_side_calls[{breadcrumb, cmb->agent}]++;
+      } else {
+        sender_side_calls[{cmb->agent, breadcrumb}]++;
+      }
+    }
+
+    /* All spans should have a start and end event */
+    std::map<uint64_t, int> spans;
+    for (auto &entry : entries) {
+      if (entry.header.type == EventType::kSpanStart) {
+        spans[entry.header.span_id]++;
+      } else if (entry.header.type == EventType::kSpanEnd) {
+        spans[entry.header.span_id]--;
+      }
+    }
+    if (spans.size() == 0) {
+      return TraceStatus::kEmptyTrace;
+    }
+    for (auto &p : spans) {
+      if (p.second < 0) {
+        return TraceStatus::kMissingSpanStart;
+      } else if (p.second > 0) {
+        return TraceStatus::kMissingSpanEnd;
+      }
+    }
+  }
+
+  if (receiver_side_calls.size() != sender_side_calls.size()) {
+    return TraceStatus::kMissingChildCalls;
+  }
+
+  for (auto &p : sender_side_calls) {
+    auto it = receiver_side_calls.find(p.first);
+    if (it == receiver_side_calls.end() || p.second != it->second) {
+      std::cout << "Call missing: " << p.first.first << " -> " << p.first.second << std::endl;
+      return TraceStatus::kMissingChildCalls;
+    }
+  }
+
+  return TraceStatus::kValid;
+}
+
 void process(std::string filename) {
   std::vector<RawHindsightBuffer*> buffers = readBuffers(filename);
+  std::vector<CombinedBuffer*> combined;
+
 
   std::cout << "Read " << buffers.size() << " buffers from " << filename << std::endl;
 
   for (auto &buffer : buffers) {
     std::cout << buffer->str() << std::endl;
   }
+
+  TraceStatus status = makeTrace(buffers, combined);
+  std::cout << "Trace status is " <<  ((int) status) << ": " << traceStatusDescription(status) << std::endl;
+
+  for (auto &cmb : combined) {
+    delete cmb;
+  }
+
+  for (auto &raw : buffers) {
+    delete raw;
+  }
+
+
+  // Group data by agent, then foreach
+  // Group then into linked lists, ensure all known data is present
+
 }
 
 int main(int argc, char** argv) {
