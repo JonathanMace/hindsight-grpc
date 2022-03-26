@@ -113,7 +113,7 @@ void ServerImpl::Run(int nhandlers) {
   std::cout << "Server listening on " << server_address << std::endl;
   std::cout << "Server config " << config << std::endl;
 
-  std::string local_address = info.get_breadcrumb();
+  std::string local_address = info.breadcrumb;
   std::cout << "Using " << local_address
             << " for local breadcrumb" << std::endl;
 
@@ -209,6 +209,8 @@ void Request::Proceed(bool ok) {
       return;
     }
 
+    std::string api = request_.api();
+
     // Debug logging is orthogonal to tracing
     REQUESTDEBUG(
       if (request_.debug()) {
@@ -235,7 +237,7 @@ void Request::Proceed(bool ok) {
       opentelemetry::trace::StartSpanOptions options;
       options.parent = remote_span->GetContext();
       request_span = handler_->tracer_->StartSpan("HindsightGRPC/Exec", options);
-      request_span->SetAttribute("API", request_.api());
+      request_span->SetAttribute("API", api);
 
       // Extract breadcrumb
       auto it = ctx_.client_metadata().find("breadcrumb");
@@ -256,7 +258,7 @@ void Request::Proceed(bool ok) {
         for (int i = 0; i < hindsight_context.breadcrumb_size(); i++) {
           std::string breadcrumb = hindsight_context.breadcrumb(i);
           // hs_->ReportBreadcrumb(breadcrumb);
-          hs_->LogSpanAttribute(0, "Breadcrumb", breadcrumb);
+          hs_->LogSpanAttributeStr(0, "Breadcrumb", breadcrumb);
         }
       } else {
         hs_ = std::make_shared<HindsightTraceState>((uint64_t) rand());
@@ -268,7 +270,7 @@ void Request::Proceed(bool ok) {
       hs_->LogTracer(0, "hindsight");
       hs_->LogSpanParent(0, -1);
       hs_->LogSpanKind(0, 0);
-      hs_->LogSpanAttribute(0, "API", request_.api());
+      hs_->LogSpanAttributeStr(0, "API", api);
     )
 
     std::shared_ptr<Scope> process_scope;
@@ -288,7 +290,7 @@ void Request::Proceed(bool ok) {
 
     handler_->PrepareNextRequest();
 
-    API& api_info = handler_->server_->config.get_api(request_.api());
+    API& api_info = handler_->server_->config.get_api(api);
 
     REQUESTDEBUG(
       if (request_.debug()) {
@@ -297,17 +299,17 @@ void Request::Proceed(bool ok) {
     )
     OPENTELEMETRY(
       span->AddEvent("Executing API");
-      span->SetAttribute("Exec", api_info.get_exec());
+      span->SetAttribute("Exec", api_info.exec);
     )
     HINDSIGHT(
       hs_->LogSpanEvent(1, "Executing API");
-      hs_->LogSpanAttribute(1, "Exec", api_info.get_exec());
+      hs_->LogSpanAttribute(1, "Exec", api_info.exec);
     )
 
     // Computation can be disabled via the nocompute command line argument
     uint64_t exec_duration = 0;
     if (!handler_->server_->nocompute_) {
-      MatrixConfig config = handler_->server_->config.get_matrix_config(request_.api());
+      MatrixConfig config = handler_->server_->config.get_matrix_config(api);
 
       REQUESTDEBUG(
         if (request_.debug()) {
@@ -345,14 +347,14 @@ void Request::Proceed(bool ok) {
     // Use the child-call services based on the API info in the ServiceConfig
     std::vector<Outcall*> child_calls;
     for (auto& child : api_info.children) {
-      if (rand() % 100 < child.get_probability()) {
+      if (rand() % 100 < child.probability) {
         child_calls.push_back(&child);
       } else {
         OPENTELEMETRY(
-          span->AddEvent("Not making child call to " + child.get_unique_name());
+          span->AddEvent("Not making child call to " + child.unique_name);
         )
         HINDSIGHT(
-          hs_->LogSpanEvent(1, "Not making child call to " + child.get_unique_name());
+          hs_->LogSpanEvent(1, "Not making child call to " + child.unique_name);
         )
       }
     }
@@ -494,7 +496,7 @@ void Request::InvokeChildren(std::vector<Outcall*> outcalls) {
   status_ = AWAITCHILDREN;
 
   for (auto& outcall : outcalls) {
-    std::string address = outcall->get_address();
+    std::string address = outcall->server_addr;
     ChildClient* client = handler_->GetClient(address);
     outstanding_children++;
     client->Call(this, outcall, (2*outstanding_children)+3);
@@ -534,7 +536,7 @@ void Request::ChildResponseReceived(ChildCall* call, bool ok) {
         call->childcall_span->SetStatus(opentelemetry::trace::StatusCode::kOk, "Child response was OK");
       )
       HINDSIGHT(
-        hs_->LogSpanAttribute(call->id_, "Response payload", call->reply.payload());
+        hs_->LogSpanAttributeStr(call->id_, "Response payload", call->reply.payload());
         hs_->LogSpanStatus(call->id_, (int) opentelemetry::trace::StatusCode::kOk, "Child response was OK");
       )
       REQUESTDEBUG(
@@ -647,9 +649,9 @@ void ChildCall::SendCall() {
     childcall_span->AddEvent("Making child RPC call");
 
     span = parent_->handler_->tracer_->StartSpan("HindsightGRPC/ChildCall/Prepare");
-    span->SetAttribute("Destination", outcall_->get_service_name());
-    span->SetAttribute("Breadcrumb", outcall_->get_breadcrumb());
-    span->SetAttribute("API", outcall_->get_api_name());
+    span->SetAttribute("Destination", outcall_->service_name);
+    span->SetAttribute("Breadcrumb", outcall_->breadcrumb);
+    span->SetAttribute("API", outcall_->api_name);
 
     scope = std::make_shared<Scope>(span);
   )
@@ -659,9 +661,9 @@ void ChildCall::SendCall() {
     parent_->hs_->LogTracer(id_+1, "hindsight");
     parent_->hs_->LogSpanParent(id_+1, id_);
     parent_->hs_->LogSpanKind(id_+1, 0);
-    parent_->hs_->LogSpanAttribute(id_+1, "Destination", outcall_->get_service_name());
-    parent_->hs_->LogSpanAttribute(id_+1, "Breadcrumb", outcall_->get_breadcrumb());
-    parent_->hs_->LogSpanAttribute(id_+1, "API", outcall_->get_api_name());
+    parent_->hs_->LogSpanAttributeStr(id_+1, "Destination", outcall_->service_name);
+    parent_->hs_->LogSpanAttributeStr(id_+1, "Breadcrumb", outcall_->breadcrumb);
+    parent_->hs_->LogSpanAttributeStr(id_+1, "API", outcall_->api_name);
   )
 
   REQUESTDEBUG(
@@ -672,7 +674,7 @@ void ChildCall::SendCall() {
 
   // Create the RPC request
   ExecRequest request;
-  request.set_api(outcall_->get_api_name());
+  request.set_api(outcall_->api_name);
   request.set_payload("payload");
 
 

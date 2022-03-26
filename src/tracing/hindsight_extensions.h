@@ -93,6 +93,8 @@ public:
 
   void LogSpanAttribute(uint64_t span_id, const std::string &key, const common::AttributeValue &value);
 
+  void LogSpanAttributeStr(uint64_t span_id, const std::string &key, const std::string &value);
+
   void LogSpanEvent(uint64_t span_id, const std::string &name);
 
   void LogSpanEventAttribute(uint64_t span_id, const std::string &key, const common::AttributeValue &value);

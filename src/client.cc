@@ -309,7 +309,7 @@ int main(int argc, char** argv) {
     std::cerr << "Unable to find service " << arguments.service_name << " in topology " << arguments.topology_filename << std::endl;
     return 1; 
   }
-  std::string connection_address = addresses[arguments.service_name].get_connection_address();
+  std::string connection_address = addresses[arguments.service_name].connection_address;
 
   // Now set up the client threads
   debug = arguments.debug;

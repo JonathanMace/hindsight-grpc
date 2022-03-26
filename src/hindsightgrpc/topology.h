@@ -19,35 +19,45 @@ using json = nlohmann::json;
 namespace hindsightgrpc {
   struct AddressInfo {
     public:
-      AddressInfo(std::string name, std::string port, std::string deploy_addr, std::string hostname, std::string agent_port) : hostname(hostname), name(name), deploy_addr(deploy_addr), port(port), agent_port(agent_port) {}
+      AddressInfo(std::string name, std::string port, std::string deploy_addr, std::string hostname, std::string agent_port) 
+      : hostname(hostname), name(name), deploy_addr(deploy_addr), port(port), agent_port(agent_port) {
+        connection_address = hostname + ":" + port;
+        breadcrumb = hostname + ":" + agent_port;
+      }
       AddressInfo() {}
       std::string hostname;
       std::string port;
       std::string deploy_addr;
       std::string name;
       std::string agent_port;
-      std::string get_connection_address() { return hostname + ":" + port; }
-      std::string get_breadcrumb() { return hostname + ":" + agent_port; }
+      std::string connection_address;
+      std::string breadcrumb;
+      // std::string get_connection_address() { return hostname + ":" + port; }
+      // std::string get_breadcrumb() { return hostname + ":" + agent_port; }
   };
 
   /* A potential outgoing call to an api in a different service*/
   class Outcall {
     public:
-      Outcall(std::string service_name, std::string api_name, int probability, std::string server_addr, std::string breadcrumb) : service_name(service_name), api_name(api_name), probability(probability), server_addr(server_addr), breadcrumb(breadcrumb) {}
+      Outcall(std::string service_name, std::string api_name, int probability, std::string server_addr, std::string breadcrumb) 
+      : service_name(service_name), api_name(api_name), probability(probability), server_addr(server_addr), breadcrumb(breadcrumb) {
+        unique_name = service_name + ":" + api_name;
+      }
       friend std::ostream& operator<<(std::ostream& os, const Outcall& outcall) {
         os << outcall.service_name << "," << outcall.api_name << "," << outcall.probability;
         return os;
       }
 
-      std::string get_unique_name() { return service_name + ":" + api_name; }
-      std::string get_breadcrumb() { return breadcrumb; }
-      std::string get_service_name() { return service_name; }
-      std::string get_api_name() { return api_name; }
-      int get_probability() { return probability; }
-      std::string get_address() { return server_addr; }
-    private:
+      // std::string get_unique_name() { return unique_ }
+      // std::string &get_breadcrumb() { return breadcrumb; }
+      // std::string &get_service_name() { return service_name; }
+      // std::string &get_api_name() { return api_name; }
+      // int get_probability() { return probability; }
+      // std::string &get_address() { return server_addr; }
+
       std::string service_name;
       std::string api_name;
+      std::string unique_name;
       int probability;
       std::string server_addr;
       std::string breadcrumb;
@@ -67,8 +77,7 @@ namespace hindsightgrpc {
       }
     
       std::vector<Outcall> children;
-      int get_exec() { return exec;} 
-    private:
+      
       std::string name;
       int exec;
   };

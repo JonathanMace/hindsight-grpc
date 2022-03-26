@@ -38,8 +38,8 @@ namespace hindsightgrpc {
                     Outcall child = Outcall(chit["service"],
                                             chit["api"],
                                             chit["probability"],
-                            addresses[service_name].get_connection_address(),
-                            addresses[service_name].get_breadcrumb());
+                            addresses[service_name].connection_address,
+                            addresses[service_name].breadcrumb);
                     children.push_back(child);
                 }
                 API api = API(ait["name"], ait["exec"], children);
@@ -103,7 +103,7 @@ namespace hindsightgrpc {
 
             for (auto it = apis.begin(); it != apis.end(); ++it) {
                 MatrixConfig config;
-                double target = (double) (it->second.get_exec());
+                double target = (double) (it->second.exec);
                 double min_val = std::numeric_limits<double>::max();
                 for (auto val_it = loaded_configs.begin(); val_it != loaded_configs.end(); ++val_it) {
                     double abs_value = std::abs(target - val_it->first);

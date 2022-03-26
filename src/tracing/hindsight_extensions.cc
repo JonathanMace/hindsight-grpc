@@ -110,6 +110,22 @@ void HindsightTraceState::LogSpanAttribute(uint64_t span_id, const std::string &
   LogAttribute(ev, value);
 }
 
+void HindsightTraceState::LogSpanAttributeStr(uint64_t span_id, const std::string &key, const std::string &value) {
+  DEBUGHINDSIGHT(
+    std::cout << "LogSpanAttributeStr " << span_id << " " << key << " " << value << std::endl;
+  )
+
+  if (key == "Breadcrumb") {
+    ReportBreadcrumb(value);
+  }
+
+  Event ek{EventType::kAttributeKey, span_id, 0, key.size()};
+  WriteEvent(ek, (char*) key.c_str());
+
+  Event ev{EventType::kAttributeValue, span_id, 0, value.size()};
+  WriteEvent(ev, (char*) value.c_str());
+}
+
 void HindsightTraceState::LogSpanEvent(uint64_t span_id, const std::string &name) {
   DEBUGHINDSIGHT(
     std::cout << "LogSpanEvent " << span_id << " " << name << std::endl;
