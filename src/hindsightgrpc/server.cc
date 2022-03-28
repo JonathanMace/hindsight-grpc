@@ -330,7 +330,7 @@ void Request::Proceed(bool ok) {
       )
     } else {
       // sleep for the given duration
-      usleep(api_info.get_exec() * 1000);
+      usleep(api_info.exec * 1000);
     }
 
     OPENTELEMETRY(
@@ -677,7 +677,7 @@ void ChildCall::SendCall() {
     parent_->hs_->LogSpanAttributeStr(id_+1, "Destination", outcall_->service_name);
     parent_->hs_->LogSpanAttributeStr(id_+1, "Breadcrumb", outcall_->breadcrumb);
     parent_->hs_->LogSpanAttributeStr(id_+1, "API", outcall_->api_name);
-    parent_->hs_->ReportBreadcrumb(outcall_->get_breadcrumb());
+    parent_->hs_->ReportBreadcrumb(outcall_->breadcrumb);
   )
 
   REQUESTDEBUG(
