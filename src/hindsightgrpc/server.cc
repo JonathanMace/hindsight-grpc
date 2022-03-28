@@ -328,6 +328,9 @@ void Request::Proceed(bool ok) {
                     << " nanos to calculate " << result << std::endl;
         }
       )
+    } else {
+      // sleep for the given duration
+      usleep(api_info.get_exec() * 1000);
     }
 
     OPENTELEMETRY(
@@ -444,30 +447,39 @@ void Request::Proceed(bool ok) {
       )
     }
 
-    // Do triggers here
-    for (auto &p : handler_->server_->triggers) {
-      int queue_id = p.first;
-      uint64_t trigger_threshold = p.second;
-      if (rand() >= trigger_threshold) continue;
+    if (request_.triggerflag()) {
+      // fire the trigger only when 
+      for (auto &p : handler_->server_->triggers) {
+        int queue_id = p.first;
+        uint64_t trigger_threshold = p.second;
+        if (rand() >= trigger_threshold) continue;
 
-      OPENTELEMETRY(
-        std::string trigger_name = "TriggerQueue" + std::to_string(queue_id);
-        span->SetAttribute(trigger_name, queue_id);
-        span->SetAttribute("Trigger", queue_id);
-      )
+        OPENTELEMETRY(
+          std::string trigger_name = "TriggerQueue" + std::to_string(queue_id);
+          span->SetAttribute(trigger_name, queue_id);
+          span->SetAttribute("Trigger", queue_id);
+        )
 
-      HINDSIGHT(
-        std::string trigger_name = "TriggerQueue" + std::to_string(queue_id);
-        hs_->LogSpanAttribute(2, trigger_name, queue_id);
-        hs_->LogSpanAttribute(2, "Trigger", queue_id);
-      )
+        HINDSIGHT(
+          std::string trigger_name = "TriggerQueue" + std::to_string(queue_id);
+          hs_->LogSpanAttribute(2, trigger_name, queue_id);
+          hs_->LogSpanAttribute(2, "Trigger", queue_id);
+        )
 
-      REQUESTDEBUG(
-        if (request_.debug()) {
-          std::cout << "[DEBUG] Triggering for queue " << queue_id << std::endl;
+        REQUESTDEBUG(
+          if (request_.debug()) {
+            std::cout << "[DEBUG] Triggering for queue " << queue_id << std::endl;
+          }
+        )
+
+      }
+#ifdef latency_trigger
+        // std::cout << "duration: " << float(nanos() - hs_->start_time) / 1000000 << " ms\n";
+        // Todo: a config file for different trigger policy
+        if (nanos() - hs_->start_time > 100) {
+          triggers_fire(&hindsight.triggers, TRIGGER_ID_HEAD_BASED_SAMPLING, hs_->trace_id, hs_->trace_id);
         }
-      )
-
+#endif
     }
 
     OPENTELEMETRY(
@@ -483,14 +495,6 @@ void Request::Proceed(bool ok) {
     HINDSIGHT(
       hs_->LogSpanEnd(2);
       hs_->LogSpanEnd(0);
-
-#ifdef latency_trigger
-      // std::cout << "duration: " << float(nanos() - hs_->start_time) / 1000000 << " ms\n";
-      // Todo: a flag to indicate calling stack and make a trigger config file
-      if (nanos() - hs_->start_time > 100) {
-        triggers_fire(&hindsight.triggers, TRIGGER_ID_HEAD_BASED_SAMPLING, hs_->trace_id, hs_->trace_id);
-      }
-#endif
     )
 
     // Once in the FINISH state, deallocate ourselves (CallData).
@@ -673,6 +677,7 @@ void ChildCall::SendCall() {
     parent_->hs_->LogSpanAttributeStr(id_+1, "Destination", outcall_->service_name);
     parent_->hs_->LogSpanAttributeStr(id_+1, "Breadcrumb", outcall_->breadcrumb);
     parent_->hs_->LogSpanAttributeStr(id_+1, "API", outcall_->api_name);
+    parent_->hs_->ReportBreadcrumb(outcall_->get_breadcrumb());
   )
 
   REQUESTDEBUG(

@@ -147,6 +147,7 @@ class HindsightGRPCClient {
     request.set_debug(debug);
     uint64_t trace_id = (((uint64_t) rand()) << 32) + rand();
     request.mutable_hindsight()->set_trace_id(trace_id);
+    request.set_triggerflag(true);
 
     // Call object to store rpc data
     AsyncClientCall* call = new AsyncClientCall;

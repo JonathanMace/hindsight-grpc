@@ -48,12 +48,12 @@ processors:
         # current implementation is OR combination
         # the trace will get sampled if any policy is triggered
         # { name: always_sample, type: always_sample },
-        { name: latency, type: latency, latency: { threshold_ms: 100 } },
-        # {
-        #   name: probabilistic,
-        #   type: probabilistic,
-        #   probabilistic: { sampling_percentage: 10 },
-        # },
+        # { name: latency, type: latency, latency: { threshold_ms: 100 } },
+        {
+          name: probabilistic,
+          type: probabilistic,
+          probabilistic: { sampling_percentage: 0.1 },
+        },
         # {
         #   name: status_code,
         #   type: status_code,

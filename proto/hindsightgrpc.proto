@@ -32,6 +32,7 @@ message ExecRequest {
   bool debug = 2;
   string payload = 3;
   HindsightContext hindsight = 4;
+  bool triggerflag = 5;
 }
 
 message ExecReply {

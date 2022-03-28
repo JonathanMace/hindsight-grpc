@@ -21,6 +21,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     curl\
     vim\
     libcurl4-openssl-dev\
+    qt5-default\ 
+    libcurl4-gnutls-dev\
     && rm -rf /var/lib/apt/lists/*
 
 ENV MY_INSTALL_DIR=/root/.local
@@ -62,9 +64,9 @@ RUN cmake -E make_directory "build" &&\
     cmake --build "build" --config Release --target install
 
 RUN wget -q -P /tmp \
-    https://dlcdn.apache.org/thrift/0.15.0/thrift-0.15.0.tar.gz &&\
-    tar -xf /tmp/thrift-0.15.0.tar.gz -C /root/
-WORKDIR /root/thrift-0.15.0
+    https://dlcdn.apache.org/thrift/0.16.0/thrift-0.16.0.tar.gz &&\
+    tar -xf /tmp/thrift-0.16.0.tar.gz -C /root/
+WORKDIR /root/thrift-0.16.0
 RUN ./bootstrap.sh &&\
     ./configure --without-java --without-python --without-go &&\
     make &&\
