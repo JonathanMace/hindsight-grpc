@@ -108,7 +108,6 @@ public:
 public:
   uint64_t trace_id;
   uint64_t parent_span_id;
-  uint64_t start_time;
 
 private:
 

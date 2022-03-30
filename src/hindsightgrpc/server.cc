@@ -223,6 +223,8 @@ void Request::Proceed(bool ok) {
       return;
     }
 
+    start_time = nanos();
+
     std::string api = request_.api();
 
     // Debug logging is orthogonal to tracing
@@ -279,9 +281,6 @@ void Request::Proceed(bool ok) {
 
 
       hs_->LogSpanStart(span_id);
-#ifdef latency_trigger
-      hs_->start_time = nanos();
-#endif
       hs_->LogSpanName(span_id, "HindsightGRPC/Exec");
       hs_->LogTracer(span_id, "hindsight");
       hs_->LogSpanParent(span_id, hs_->parent_span_id);
@@ -489,11 +488,21 @@ void Request::Proceed(bool ok) {
 
       }
 #ifdef latency_trigger
-        // std::cout << "duration: " << float(nanos() - hs_->start_time) / 1000000 << " ms\n";
-        // Todo: a config file for different trigger policy
-        if (nanos() - hs_->start_time > 100) {
-          triggers_fire(&hindsight.triggers, TRIGGER_ID_HEAD_BASED_SAMPLING, hs_->trace_id, hs_->trace_id);
-        }
+      // std::cout << "duration: " << float(nanos() - hs_->start_time) / 1000000 << " ms\n";
+      // Todo: a config file for different trigger policy
+      if (nanos() - start_time > 100) {
+        HINDSIGHT(
+          std::string trigger_name = "TriggerQueue" + std::to_string(TRIGGER_ID_HEAD_BASED_SAMPLING);
+          hs_->LogSpanAttribute(span_id, trigger_name, TRIGGER_ID_HEAD_BASED_SAMPLING);
+          hs_->LogSpanAttribute(span_id, "Trigger", TRIGGER_ID_HEAD_BASED_SAMPLING);
+          // triggers_fire(&hindsight.triggers, TRIGGER_ID_HEAD_BASED_SAMPLING, hs_->trace_id, hs_->trace_id);
+        )
+        OPENTELEMETRY(
+          std::string trigger_name = "TriggerQueue" + std::to_string(TRIGGER_ID_HEAD_BASED_SAMPLING);
+          span->SetAttribute(trigger_name, TRIGGER_ID_HEAD_BASED_SAMPLING);
+          span->SetAttribute("Trigger", TRIGGER_ID_HEAD_BASED_SAMPLING);
+        )
+      }
 #endif
     }
 

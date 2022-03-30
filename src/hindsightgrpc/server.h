@@ -203,6 +203,7 @@ class Request : public Callback {
 
   // Hindsight (in non-OpenTelemetry mode)
   std::shared_ptr<HindsightTraceState> hs_; // the trace state
+  uint64_t start_time; // used for latency trigger
 
   // Implemented as a state machine similar to the gRPC async example
   enum CallStatus { CREATE, PROCESS, AWAITCHILDREN, FINISH };
