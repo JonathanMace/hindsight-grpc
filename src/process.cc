@@ -97,7 +97,8 @@ enum class TraceStatus {
   kMissingChildCalls,
   kMissingBreadcrumbValue,
   kMissingSpanStart,
-  kMissingSpanEnd
+  kMissingSpanEnd,
+  kUnexpectedBreadcrumb
 };
 
 static std::map<TraceStatus,std::string> const statuses = {
@@ -110,7 +111,8 @@ static std::map<TraceStatus,std::string> const statuses = {
   {TraceStatus::kMissingChildCalls, "The number of RPCs executed did not match the number of child calls made."},
   {TraceStatus::kMissingBreadcrumbValue, "The span attributes weren't formatted correctly."},
   {TraceStatus::kMissingSpanStart, "Span was ended but not started."},
-  {TraceStatus::kMissingSpanEnd, "Span was started but not ended."}
+  {TraceStatus::kMissingSpanEnd, "Span was started but not ended."},
+  {TraceStatus::kUnexpectedBreadcrumb, "A breadcrumb was found but not in an Exec or Childcall span"}
 };
 
 inline std::string traceStatusDescription(TraceStatus status) {
@@ -370,6 +372,14 @@ TraceStatus makeTrace(
       std::cout << "Extracted " << entries.size() << " entries from " << cmb->agent << std::endl;
     }
 
+    /* Need to know the mapping from span id to span name */
+    std::map<int, std::string> span_names;
+    for (int i = 0; i < entries.size(); i++) {
+      auto &entry = entries[i];
+      if (entry.header.type != EventType::kSpanName) continue;
+      span_names[entry.header.span_id] = entry.stringvalue();
+    }
+
     /* Attributes are recorded as two events - one for the key, followed by one for the value */
     std::vector<int> breadcrumb_entries;
     for (int i = 0; i < entries.size(); i++) {
@@ -389,10 +399,13 @@ TraceStatus makeTrace(
       if (entry.header.type != EventType::kAttributeValue) {
         return TraceStatus::kMissingBreadcrumbValue;
       }
-      if (entry.header.span_id == 0) {
+      auto &span_name = span_names[entry.header.span_id];
+      if (span_name == "HindsightGRPC/Exec") {
         receiver_side_calls[{breadcrumb, cmb->agent}]++;
-      } else {
+      } else if (span_name == "HindsightGRPC/ChildCall/Prepare") {
         sender_side_calls[{cmb->agent, breadcrumb}]++;
+      } else {
+        return TraceStatus::kUnexpectedBreadcrumb;
       }
     }
 
