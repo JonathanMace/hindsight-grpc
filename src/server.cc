@@ -39,7 +39,8 @@ static struct argp_option options[] = {
   {"nocompute",  'n', 0,  0,  "Disables RPC computation, overriding the `exec` value from the topology file.  This makes all RPCs do no computation and return immediately." },
   {"topology", 't', "FILE", 0, "A topology file.  This is required.  See config/example_topology.json for an example." },
   {"addresses", 'a', "FILE", 0, "An addresses file.  This is required.  See config/example_addresses.json for an example." },
-  {"otel_port", 'p', "NUM", 0, "Port of the OpenTelemetry collector used to receive traces from this client. This is required for ot-jaeger." },
+  {"otel_host", 'o', "HOST", 0, "Address of the OpenTelemetry collector used to receive traces from this server. This is required for ot-jaeger." },
+  {"otel_port", 'p', "NUM", 0, "Port of the OpenTelemetry collector used to receive traces from this server. This is required for ot-jaeger." },
   { 0 }
 };
 
@@ -50,6 +51,7 @@ struct arguments {
   char* service_name;
   char* topology_filename;
   char* addresses_filename;
+  std::string otel_collector_host;
   int otel_collector_port;
   std::map<int, float> triggers;
 };
@@ -90,6 +92,9 @@ static error_t parse_opt (int key, char *arg, struct argp_state *state) {
     case 'a':
       arguments->addresses_filename = arg;
       break;
+    case 'o':
+      arguments->otel_collector_host = arg;
+      break;
     case 'p':
       arguments->otel_collector_port = atoi(arg);
       break;
@@ -119,8 +124,6 @@ char standalone_service_name[] = "service1";
 char standalone_topology_filename[] = "../config/single_server_topology.json";
 char standalone_addresses_filename[] = "../config/single_server_addresses.json";
 
-char otel_collector[] = "otel_collector_remote";
-
 int main(int argc, char** argv) {
 
   struct arguments arguments;
@@ -132,6 +135,7 @@ int main(int argc, char** argv) {
   arguments.service_name = NULL;
   arguments.topology_filename = NULL;
   arguments.addresses_filename = NULL;
+  arguments.otel_collector_host = "none";
   arguments.otel_collector_port = -1;
 
   /* Parse the arguments */
@@ -143,6 +147,7 @@ int main(int argc, char** argv) {
     arguments.service_name = standalone_service_name;
     arguments.topology_filename = standalone_topology_filename;
     arguments.addresses_filename = standalone_addresses_filename;
+    arguments.otel_collector_host = "localhost";
     arguments.otel_collector_port = 6832;
   }
 
@@ -223,13 +228,16 @@ int main(int argc, char** argv) {
     std::cout << "Using Jaeger tracing with OpenTelemetry." << std::endl;
     hindsightgrpc::set_hindsight_enabled(false);
     hindsightgrpc::set_opentelemetry_enabled(true);
-
-    if (arguments.otel_collector_port < 0) {
-      std::cerr << "Expected a port otel_collector to be specified" << std::endl;
+    if (arguments.otel_collector_host == "none") {
+      std::cerr << "Expected an address of otel_collector to be specified" << std::endl;
       return 0;
     }
-    hindsightgrpc::AddressInfo info = addresses[otel_collector];
-    hindsightgrpc::initJaegerOpenTelemetry(info.hostname, arguments.otel_collector_port);
+
+    if (arguments.otel_collector_port < 0) {
+      std::cerr << "Expected a port of otel_collector to be specified" << std::endl;
+      return 0;
+    }
+    hindsightgrpc::initJaegerOpenTelemetry(arguments.otel_collector_host, arguments.otel_collector_port);
   } else {
     std::cout << "Unknown tracing type " << arguments.tracing << std::endl;
     return 1;
