@@ -24,7 +24,15 @@ service HindsightGRPC {
 
 message HindsightContext {
   fixed64 trace_id = 1;
-  repeated string breadcrumb = 2;
+  fixed64 span_id = 2;
+  bool triggerflag = 3;
+  repeated string breadcrumb = 4;
+}
+
+message OtelContext {
+  string trace_id = 1;
+  string span_id = 2;
+  bool sample = 3;
 }
 
 message ExecRequest {
@@ -32,7 +40,7 @@ message ExecRequest {
   bool debug = 2;
   string payload = 3;
   HindsightContext hindsight = 4;
-  bool triggerflag = 5;
+  OtelContext otel = 5;
 }
 
 message ExecReply {

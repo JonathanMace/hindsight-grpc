@@ -24,7 +24,7 @@ uint64_t ticks() {
     return (unsigned long long)hi << 32 | lo;
 }
 
-HindsightTraceState::HindsightTraceState(uint64_t trace_id) : ts({false}), trace_id(trace_id) {
+HindsightTraceState::HindsightTraceState(uint64_t trace_id, uint64_t parent_span_id) : ts({false}), trace_id(trace_id), parent_span_id(parent_span_id) {
   DEBUGHINDSIGHT(
     std::cout << "New HindsightTraceState " << trace_id << std::endl;
   )

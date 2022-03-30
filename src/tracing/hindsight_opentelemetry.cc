@@ -152,7 +152,8 @@ nostd::shared_ptr<Span> HindsightTracer::StartSpan(
 
   if (hindsight_ts == nullptr) {
     uint64_t tid = *((uint64_t*) trace_id.Id().data());
-    hindsight_ts = std::make_shared<HindsightTraceState>(tid);
+    uint64_t sid = *((uint64_t*) span_id.Id().data());
+    hindsight_ts = std::make_shared<HindsightTraceState>(tid, sid);
 
     /* (jcmace) Disabling the code below but leaving it here.
     OpenTelemetry's trace_state is horrendously inefficient,

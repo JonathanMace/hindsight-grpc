@@ -74,7 +74,7 @@ The easiest way to use HindsightTraceState is with shared_ptr which ensures that
 */
 class HindsightTraceState {
 public:
-  HindsightTraceState(uint64_t trace_id);
+  HindsightTraceState(uint64_t trace_id, uint64_t parent_span_id);
   ~HindsightTraceState();
 
   bool Recording();
@@ -107,6 +107,7 @@ public:
 
 public:
   uint64_t trace_id;
+  uint64_t parent_span_id;
   uint64_t start_time;
 
 private:

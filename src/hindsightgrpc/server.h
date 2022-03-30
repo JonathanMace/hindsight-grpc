@@ -54,6 +54,7 @@ namespace nostd = opentelemetry::nostd;
 using opentelemetry::trace::Tracer;
 using opentelemetry::trace::Span;
 using opentelemetry::context::propagation::TextMapPropagator;
+using opentelemetry::trace::SpanContext;
 
 namespace hindsightgrpc {
 
@@ -178,9 +179,11 @@ class Request : public Callback {
   ~Request();
 
   void Proceed(bool ok);
-  void InvokeChildren(std::vector<Outcall*> calls);
+  void InvokeChildren(std::vector<Outcall*> calls, uint64_t span_id);
   void ChildResponseReceived(ChildCall* call, bool ok);
   void Complete();
+
+  SpanContext extractContextFromRPC();
 
  public:
   int id;

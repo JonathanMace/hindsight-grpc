@@ -164,6 +164,8 @@ class HindsightGRPCClient {
     // truncate the first 64 bits to fit into hindsight
     uint64_t trace_id = *((uint64_t*) tid_raw.Id().data());
     request.mutable_hindsight()->set_trace_id(trace_id);
+    // 0 means there is no real parent span
+    request.mutable_hindsight()->set_span_id(0);
     request.mutable_hindsight()->set_triggerflag(true);
 
     // Call object to store rpc data
