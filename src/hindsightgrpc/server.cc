@@ -342,9 +342,6 @@ void Request::Proceed(bool ok) {
                     << " nanos to calculate " << result << std::endl;
         }
       )
-    } else {
-      // sleep for the given duration
-      usleep(api_info.exec * 1000);
     }
 
     OPENTELEMETRY(
