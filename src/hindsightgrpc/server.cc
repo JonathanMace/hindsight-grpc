@@ -279,7 +279,9 @@ void Request::Proceed(bool ok) {
 
 
       hs_->LogSpanStart(span_id);
+#ifdef latency_trigger
       hs_->start_time = nanos();
+#endif
       hs_->LogSpanName(span_id, "HindsightGRPC/Exec");
       hs_->LogTracer(span_id, "hindsight");
       hs_->LogSpanParent(span_id, hs_->parent_span_id);
