@@ -32,6 +32,7 @@
 #include "hindsightgrpc.grpc.pb.h"
 #include <argp.h>
 
+#include "opentelemetry/sdk/trace/id_generator.h"
 
 const char *program_version = "client 1.0";
 const char *program_bug_address = "<cld-science@mpi-sws.org>";
@@ -112,6 +113,8 @@ using grpc::Status;
 using hindsightgrpc::HindsightGRPC;
 using hindsightgrpc::ExecRequest;
 using hindsightgrpc::ExecReply;
+using opentelemetry::sdk::trace::IdGenerator;
+using opentelemetry::sdk::trace::RandomIdGenerator;
 
 bool debug;
 
@@ -131,6 +134,8 @@ class HindsightGRPCClient {
   double avg_latency = 0;
   // request start time stamp
   std::vector<uint64_t> start_time;
+  // generating trace id in the client
+  IdGenerator* id_generator = new RandomIdGenerator();
 
   explicit HindsightGRPCClient(std::shared_ptr<Channel> channel, const std::map<std::string, hindsightgrpc::API> apis)
       : stub_(HindsightGRPC::NewStub(channel)), apis_(apis) {}
@@ -145,9 +150,21 @@ class HindsightGRPCClient {
     ExecRequest request;
     request.set_api(api_name);
     request.set_debug(debug);
-    uint64_t trace_id = (((uint64_t) rand()) << 32) + rand();
+
+    // generating trace id and making head-based sampling decision
+    auto tid_raw = id_generator->GenerateTraceId();
+    char tid_buffer[32];
+    tid_raw.ToLowerBase16(nostd::span<char, 32>{&tid_buffer[0], 32});
+    request.mutable_otel()->set_trace_id(std::string(tid_buffer, 32));
+    // special span id
+    request.mutable_otel()->set_span_id(std::string("ffffffffffffffff"));
+    // todo: command for head-based sampling policy
+    request.mutable_otel()->set_sample(true);
+
+    // truncate the first 64 bits to fit into hindsight
+    uint64_t trace_id = *((uint64_t*) tid_raw.Id().data());
     request.mutable_hindsight()->set_trace_id(trace_id);
-    request.set_triggerflag(true);
+    request.mutable_hindsight()->set_triggerflag(true);
 
     // Call object to store rpc data
     AsyncClientCall* call = new AsyncClientCall;
