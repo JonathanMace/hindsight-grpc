@@ -14,11 +14,14 @@ To deploy a `collector`:
 # note: please do not install go-lang using apt install, which is outdated
 
 # build 
-git clone https://github.com/open-telemetry/opentelemetry-collector-contrib
+git clone -b v0.48.0 https://github.com/open-telemetry/opentelemetry-collector-contrib
 cd opentelemetry-collector-contrib
 # you may encounter errors with outdated go
 # tested with go1.17
-make otelcontribcol-linux_amd64
+# resolve all dependencies
+go get -d ./...
+# make
+make otelcontribcol-linux_amd64 -j
 # binary is generated in bin/
 ./bin/otelcontribcol_linux_amd64 --config /path/to/config/file
 # a sample config file: config/sample_otel_collector_config.yaml
