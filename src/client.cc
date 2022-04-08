@@ -47,6 +47,7 @@ static struct argp_option options[] = {
   {"debug",  'd', 0,  0,  "Print debug information on all servers.  If debug is enabled, the default value for limit will be set to 1." },
   {"topology", 't', "FILE", 0, "A topology file.  This is required.  See config/example_topology.json for an example." },
   {"addresses", 'a', "FILE", 0, "An addresses file.  This is required.  See config/example_addresses.json for an example." },
+  {"interval", 'i', "NUM", 0, "Interval size in seconds, default 10.  Each trace will log the interval when it was generated." },
   { 0 }
 };
 
@@ -55,6 +56,7 @@ struct arguments {
   int concurrency;
   int requests;
   int limit;
+  int interval;
   char* service_name;
   char* topology_filename;
   char* addresses_filename;
@@ -79,6 +81,9 @@ static error_t parse_opt (int key, char *arg, struct argp_state *state) {
       break;
     case 't':
       arguments->topology_filename = arg;
+      break;
+    case 'i':
+      arguments->interval = atoi(arg);
       break;
     case 'a':
       arguments->addresses_filename = arg;
@@ -133,23 +138,27 @@ class HindsightGRPCClient {
   uint64_t max_latency = 0;
   double avg_latency = 0;
   // request start time stamp
+  uint64_t begin; // epoch time in microseconds
+  uint64_t interval; // microseconds
   std::vector<uint64_t> start_time;
   // generating trace id in the client
   IdGenerator* id_generator = new RandomIdGenerator();
 
-  explicit HindsightGRPCClient(std::shared_ptr<Channel> channel, const std::map<std::string, hindsightgrpc::API> apis)
-      : stub_(HindsightGRPC::NewStub(channel)), apis_(apis) {}
+  explicit HindsightGRPCClient(std::shared_ptr<Channel> channel, const std::map<std::string, hindsightgrpc::API> apis, uint64_t interval_s)
+      : stub_(HindsightGRPC::NewStub(channel)), apis_(apis), begin(now()), interval(interval_s * 1000000ULL) {}
 
   // Assembles the client's payload and sends it to the server.
   void Exec(const std::string& api_name, int flag_r) {
     // for client side statistics
     sent_count++;
     start_time[flag_r] = now();
+    uint64_t interval = (start_time[flag_r] - begin) / this->interval;
 
     // Data we are sending to the server.
     ExecRequest request;
     request.set_api(api_name);
     request.set_debug(debug);
+    request.set_interval(interval);
 
     // generating trace id and making head-based sampling decision
     auto tid_raw = id_generator->GenerateTraceId();
@@ -295,6 +304,7 @@ int main(int argc, char** argv) {
   arguments.service_name = NULL;
   arguments.topology_filename = NULL;
   arguments.addresses_filename = NULL;
+  arguments.interval = 10;
 
   /* Parse the arguments */
   argp_parse (&argp, argc, argv, 0, 0, &arguments);
@@ -349,7 +359,7 @@ int main(int argc, char** argv) {
   std::vector<std::shared_ptr<HindsightGRPCClient>> clients;
   for (int i = 0; i < arguments.concurrency; i++) {
     clients.push_back(std::make_shared<HindsightGRPCClient>(
-        grpc::CreateChannel(connection_address, grpc::InsecureChannelCredentials()), apis));
+        grpc::CreateChannel(connection_address, grpc::InsecureChannelCredentials()), apis, arguments.interval));
 
     // Spawn reader thread that loops indefinitely
     threads.push_back(

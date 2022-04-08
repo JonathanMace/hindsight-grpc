@@ -248,6 +248,7 @@ void Request::Proceed(bool ok) {
       options.parent = extractContextFromRPC();
       request_span = handler_->tracer_->StartSpan("HindsightGRPC/Exec", options);
       request_span->SetAttribute("API", api);
+      request_span->SetAttribute("Interval", request_.interval());
 
       // Extract breadcrumb
       auto it = ctx_.client_metadata().find("breadcrumb");
@@ -286,6 +287,7 @@ void Request::Proceed(bool ok) {
       hs_->LogSpanParent(span_id, hs_->parent_span_id);
       hs_->LogSpanKind(span_id, 0);
       hs_->LogSpanAttributeStr(span_id, "API", api);
+      hs_->LogSpanAttribute(span_id, "Interval", request_.interval());
     )
 
     std::shared_ptr<Scope> process_scope;
@@ -755,6 +757,7 @@ void ChildCall::SendCall() {
   ExecRequest request;
   request.set_api(outcall_->api_name);
   request.set_payload("payload");
+  request.set_interval(parent_->request_.interval());
 
 
   /* Context propagation */

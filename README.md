@@ -208,6 +208,8 @@ from the topology file to connect to.To run a standalone client, simply run
                              Each thread has its own RPC client.  Default 1.
   -d, --debug                Print debug information on all servers.  This will
                              be spammy -- use in conjunction with --limit.
+  -i, --interval=NUM         Interval size in seconds, default 10.  Each trace
+                             will log the interval when it was generated.
   -l, --limit=LIMIT          The total number of requests to submit before
                              exiting.  Set to 0 for no limit.  Default 0.
   -r, --requests=NUM         The number of concurrent outstanding requests per
@@ -251,12 +253,32 @@ You will see output like this:
 
 ```
 $ ./process /local/traces.out
-Processing /local/traces.out
-Read 427368 buffers from /local/traces.out
-54347 traces total
-Status 0: 52495 (96.59%) [Valid]
-Status 6: 1852 (3.41%) [The number of RPCs executed did not match the number of child calls made.]
+Processing /local/newtraces.out
+Read 453665 buffers from /local/newtraces.out
+57436 traces total
+   I Trigger Status   Count    Pct Description
+ All     All      0   55980  97.47 Valid
+                  4       2   0.00 Buffers ended with a partial fragment of trace data
+                  7    1454   2.53 The number of RPCs executed did not match the number of child calls made.
+ All       x      4       2   0.35 Buffers ended with a partial fragment of trace data
+                  7     576  99.65 The number of RPCs executed did not match the number of child calls made.
+ All       7      0   55980  98.46 Valid
+                  7     878   1.54 The number of RPCs executed did not match the number of child calls made.
+   0     All      0   10635  91.69 Valid
+                  7     964   8.31 The number of RPCs executed did not match the number of child calls made.
+   0       x      7     432 100.00 The number of RPCs executed did not match the number of child calls made.
+   0       7      0   10635  95.24 Valid
+                  7     532   4.76 The number of RPCs executed did not match the number of child calls made.
+   1     All      0    6161  96.69 Valid
+                  7     211   3.31 The number of RPCs executed did not match the number of child calls made.
+   1       7      0    6161  96.69 Valid
+                  7     211   3.31 The number of RPCs executed did not match the number of child calls made.
+   2     All      0    5093  97.36 Valid
+                  7     138   2.64 The number of RPCs executed did not match the number of child calls made.
+   2       x      7       3 100.00 The number of RPCs executed did not match the number of child calls made.
 ```
+
+In the above output, the results are grouped by interval (the `I` column) and by trigger.
 
 There are also some extra options for verbose output:
 

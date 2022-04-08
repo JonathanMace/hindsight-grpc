@@ -37,10 +37,11 @@ message OtelContext {
 
 message ExecRequest {
   string api = 1;
-  bool debug = 2;
-  string payload = 3;
-  HindsightContext hindsight = 4;
-  OtelContext otel = 5;
+  int32 interval = 2;
+  bool debug = 3;
+  string payload = 4;
+  HindsightContext hindsight = 5;
+  OtelContext otel = 6;
 }
 
 message ExecReply {

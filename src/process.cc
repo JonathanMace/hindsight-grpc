@@ -4,11 +4,13 @@
 
 #include "tracing/hindsight_extensions.h"
 #include <map>
+#include <set>
+#include <vector>
 #include <string>
+#include <iomanip>
 #include <argp.h>
 #include <fstream>
 #include <sstream>
-#include <vector>
 
 extern "C" {
   #include "tracestate.h"
@@ -89,13 +91,14 @@ int readLengthPrefixed(std::fstream &f, char* &dst) {
 
 enum class TraceStatus {
   kValid = 0,
+  kIgnore,
   kMissingPrevBuffer,
   kMultipleNextBuffers,
   kPrematureEndOfSlice,
   kDuplicateBufferID,
   kEmptyTrace,
   kMissingChildCalls,
-  kMissingBreadcrumbValue,
+  kMissingAttributeValue,
   kMissingSpanStart,
   kMissingSpanEnd,
   kUnexpectedBreadcrumb
@@ -103,13 +106,14 @@ enum class TraceStatus {
 
 static std::map<TraceStatus,std::string> const statuses = {
   {TraceStatus::kValid, "Valid"},
+  {TraceStatus::kIgnore, "Trace with the 'Ignore' attribute set to true."},
   {TraceStatus::kMissingPrevBuffer, "A buffer references another buffer that doesn't exist"},
   {TraceStatus::kMultipleNextBuffers, "Multiple buffers have the same buffer marked as prev (this is a special case we don't currently handle)"},
   {TraceStatus::kPrematureEndOfSlice, "Buffers ended with a partial fragment of trace data"},
   {TraceStatus::kDuplicateBufferID, "Multiple buffers have the same buffer ID (this is a special case we don't currently handle)"},
   {TraceStatus::kEmptyTrace, "The trace somehow contained no RPC calls"},
   {TraceStatus::kMissingChildCalls, "The number of RPCs executed did not match the number of child calls made."},
-  {TraceStatus::kMissingBreadcrumbValue, "The span attributes weren't formatted correctly."},
+  {TraceStatus::kMissingAttributeValue, "The span attributes weren't formatted correctly."},
   {TraceStatus::kMissingSpanStart, "Span was ended but not started."},
   {TraceStatus::kMissingSpanEnd, "Span was started but not ended."},
   {TraceStatus::kUnexpectedBreadcrumb, "A breadcrumb was found but not in an Exec or Childcall span"}
@@ -208,6 +212,16 @@ public:
 
   std::string stringvalue() {
     return std::string(payload, header.size);
+  }
+
+  int64_t intvalue() {
+    if (header.size == 4) {
+      return (int64_t) *((int*) payload);
+    } else if (header.size == 8) {
+      return *((int64_t*) payload);
+    } else {
+      return -5;
+    }
   }
 };
 
@@ -340,30 +354,119 @@ TraceStatus groupAndConcatenate(
     return TraceStatus::kValid;
 }
 
+/* An attribute is recorded as two TraceEntries, one for the key and one for the value.
+This method finds the values for all attributes of a specified key. */
+TraceStatus findAttributeEntries(std::vector<TraceEntry> &entries, std::string key, std::vector<TraceEntry> &value_entries) {
+  TraceStatus status = TraceStatus::kValid;
+
+  std::vector<int> value_indices;
+  for (int i = 0; i < entries.size(); i++) {
+    auto &entry = entries[i];
+    if (entry.header.type != EventType::kAttributeKey) continue;
+    if (entry.stringvalue() != key) continue;
+    value_indices.push_back(i+1);
+  }
+
+  for (auto &i : value_indices) {
+    if (i >= entries.size()) {
+      status = TraceStatus::kMissingAttributeValue;
+      continue;
+    }
+
+    auto &entry = entries[i];
+    if (entry.header.type != EventType::kAttributeValue) {
+      status = TraceStatus::kMissingAttributeValue;
+      continue;
+    }
+
+    value_entries.push_back(entry);
+  }
+
+  return status;
+}
+
+/* For a specified key, find all values as strings */
+TraceStatus findStringAttributes(std::vector<TraceEntry> &entries, std::string key, std::vector<std::string> &values) {
+  std::vector<TraceEntry> value_entries;
+  TraceStatus status = findAttributeEntries(entries, key, value_entries);
+
+  for (auto &entry : value_entries) {
+    values.push_back(entry.stringvalue());
+  }
+  return status;
+}
+
+/* For a specified key, find all values as ints */
+TraceStatus findIntAttributes(std::vector<TraceEntry> &entries, std::string key, std::vector<int64_t> &values) {
+  std::vector<TraceEntry> value_entries;
+  TraceStatus status = findAttributeEntries(entries, key, value_entries);
+
+  for (auto &entry : value_entries) {
+    values.push_back(entry.intvalue());
+  }
+  return status;
+}
+
 
 TraceStatus makeTrace(
     std::vector<RawHindsightBuffer*> &buffers,
-    std::vector<CombinedBuffer*> &combined
+    std::vector<CombinedBuffer*> &combined,
+    std::set<int64_t> &intervals,
+    std::set<int64_t> &triggers
   ) {
+  TraceStatus status = TraceStatus::kValid;
+
+  /* Each agent can potentially send us multiple buffers:
+     (1) if a single call exceeded the size of one buffer, it will spill into a second buffer
+     (2) if the request made multiple calls to the same service
+  */
   std::map<std::string, std::vector<RawHindsightBuffer*>> buffers_by_agent;
   for (auto &buffer : buffers) {
     buffers_by_agent[buffer->agent].push_back(buffer);
   }
 
+  /* For case (1) above, we concatenate the individual buffers into a single buffer
+    It's possible that case (1) occurs but the spillover buffer doesn't exist (was dropped)
+    in which case it's an incomplete trace */
   for (auto &p : buffers_by_agent) {
-    TraceStatus status = groupAndConcatenate(p.first, p.second, combined);
-    if (status != TraceStatus::kValid) {
-      return status;
-    }
+    TraceStatus st = groupAndConcatenate(p.first, p.second, combined);
+    status = (status == TraceStatus::kValid) ? st : status;
   }
 
-  /* Each call between RPC servers is recorded as a breadcrumb on the sender and the receiver */
+  /* Before returning invalid status, we want to try to find the group this
+  trace belongs to, and the triggers that fired it */
+  for (auto &cmb : combined) {
+    std::vector<TraceEntry> entries;
+    cmb->extractEntries(entries);
+
+    std::vector<int64_t> interval_attrs;
+    findIntAttributes(entries, "Interval", interval_attrs);
+    for (auto &interval : interval_attrs) {
+      intervals.insert(interval);
+    }
+
+    std::vector<int64_t> trigger_attrs;
+    findIntAttributes(entries, "Trigger", trigger_attrs);
+    for (auto &trigger : trigger_attrs) {
+      triggers.insert(trigger);
+    }
+  }
+  if (status != TraceStatus::kValid) {
+    return status;
+  }
+
+  /* In hindsight-grpc, the senders and receivers of RPC calls will always record breadcrumbs
+  to each other.
+  So we can validate a trace by ensuring that all such breadcrumb pairs exist on both
+  sender side and receiver side */
   std::map<std::pair<std::string, std::string>, int> sender_side_calls;
   std::map<std::pair<std::string, std::string>, int> receiver_side_calls;
 
   for (auto &cmb : combined) {
+    /* TODO(jcmace): this could be a lot faster using iterators but currently
+    speed of development > speed of execution. */
     std::vector<TraceEntry> entries;
-    TraceStatus status = cmb->extractEntries(entries);
+    status = cmb->extractEntries(entries);
     if (status != TraceStatus::kValid) {
       return status;
     }
@@ -380,25 +483,16 @@ TraceStatus makeTrace(
       span_names[entry.header.span_id] = entry.stringvalue();
     }
 
-    /* Attributes are recorded as two events - one for the key, followed by one for the value */
-    std::vector<int> breadcrumb_entries;
-    for (int i = 0; i < entries.size(); i++) {
-      auto &entry = entries[i];
-      if (entry.header.type != EventType::kAttributeKey) continue;
-      if (entry.stringvalue() != "Breadcrumb") continue;
-      breadcrumb_entries.push_back(i+1);
+    std::vector<TraceEntry> breadcrumb_entries;
+    status = findAttributeEntries(entries, "Breadcrumb", breadcrumb_entries);
+    if (status != TraceStatus::kValid) {
+      return status;
     }
 
     /* All calls are expected to show up on both the sender and receiver side */
-    for (auto &i : breadcrumb_entries) {
-      if (i >= entries.size()) {
-        return TraceStatus::kMissingBreadcrumbValue;
-      }
-      auto &entry = entries[i];
+    for (auto &entry : breadcrumb_entries) {
       std::string breadcrumb = entry.stringvalue();
-      if (entry.header.type != EventType::kAttributeValue) {
-        return TraceStatus::kMissingBreadcrumbValue;
-      }
+      
       auto &span_name = span_names[entry.header.span_id];
       if (span_name == "HindsightGRPC/Exec") {
         receiver_side_calls[{breadcrumb, cmb->agent}]++;
@@ -447,38 +541,90 @@ TraceStatus makeTrace(
   return TraceStatus::kValid;
 }
 
-void process(std::string filename) {
+void process(struct arguments args) {
   std::vector<RawHindsightBuffer*> buffers;
 
-  readBuffers(filename, buffers);
-  std::cout << "Read " << buffers.size() << " buffers from " << filename << std::endl;
+  /* Load the data from file into memory */
+  readBuffers(args.inputfile, buffers);
+  std::cout << "Read " << buffers.size() << " buffers from " << args.inputfile << std::endl;
 
-  /* A file might contain buffers from multiple traces */
+  /* A file typically contains buffers from multiple traces,
+  so group the buffers by trace_id */
   std::map<uint64_t, std::vector<RawHindsightBuffer*>> grouped;
   for (auto &buf : buffers) {
     grouped[buf->header->trace_id].push_back(buf);
   }
   std::cout << grouped.size() << " traces total" << std::endl;
 
-  std::map<int, int> statuses;
+  /* Now we just process the traces */
+  std::map<std::pair<int64_t, int64_t>, std::map<int, int>> outcomes;
   for (auto &p : grouped) {
     std::vector<CombinedBuffer*> combined;
+    std::set<int64_t> intervals;
+    std::set<int64_t> triggers;
 
-    TraceStatus status = makeTrace(p.second, combined);
+
+    TraceStatus status = makeTrace(p.second, combined, intervals, triggers);
     if (debug || (warn && status != TraceStatus::kValid)) {
       std::cout << "Trace " << p.first << " status is " <<  ((int) status) << ": " << traceStatusDescription(status) << std::endl;
     }
-    statuses[(int) status]++;
+
+    // Use -9 for "none"
+    if (intervals.size() == 0) {
+      intervals.insert(-9);
+    }
+    if (triggers.size() == 0) {
+      triggers.insert(-9);
+    }
+
+    // Use -10 for totals
+    intervals.insert(-10);
+    triggers.insert(-10);
+
+    for (auto &interval : intervals) {
+      for (auto &trigger : triggers) {
+        outcomes[{interval, trigger}][(int) status]++;
+      }
+    }
 
     for (auto &cmb : combined) {
       delete cmb;
     }
   }
 
-  for (auto &p : statuses) {
-    float pct = (100 * p.second) / (float) grouped.size();
-    printf("Status %d: %d (%.2f%%)", p.first, p.second, pct);
-    std::cout << " [" << traceStatusDescription((TraceStatus) p.first) << "]" <<  std::endl;
+  std::cout << std::setw(4) << "I" << std::setw(8) << "Trigger" << std::setw(7) << "Status" << std::setw(8) << "Count" << std::setw(7) << "Pct" << " Description" << std::endl;
+  for (auto &o : outcomes) {
+    int64_t interval = o.first.first;
+    int64_t trigger = o.first.second;
+
+    std::string interval_name = std::to_string(interval);
+    if (interval == -10) interval_name = "All";
+    if (interval == -9) interval_name = "x";
+
+    std::string trigger_name = std::to_string(trigger);
+    if (trigger == -10) trigger_name = "All";
+    if (trigger == -9) trigger_name = "x";
+
+    int total = 0;
+    for (auto &p : o.second) {
+      total += p.second;
+    }
+
+    bool first = true;
+    for (auto &p : o.second) {
+      TraceStatus status = (TraceStatus) p.first;
+      int count = p.second;
+      float pct = (100 * p.second) / (float) total;
+
+      std::cout << std::setw(4) << (first ? interval_name : "");
+      std::cout << std::setw(8) << (first ? trigger_name : "");
+      std::cout << std::setw(7) << (int) status;
+      std::cout << std::setw(8) << count;
+      std::cout << std::setw(7) << std::fixed << std::setprecision(2) << pct;
+      std::cout << " " << traceStatusDescription(status) << std::endl;
+
+      first = false;
+    }
   }
 
   for (auto &raw : buffers) {
@@ -499,7 +645,7 @@ int main(int argc, char** argv) {
   warn = arguments.warn || arguments.debug;
 
   std::cout << "Processing " << arguments.inputfile << std::endl;
-  process(arguments.inputfile);
+  process(arguments);
 
   return 0;
 }
