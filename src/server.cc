@@ -39,8 +39,8 @@ static struct argp_option options[] = {
   {"nocompute",  'n', 0,  0,  "Disables RPC computation, overriding the `exec` value from the topology file.  This makes all RPCs do no computation and return immediately." },
   {"topology", 't', "FILE", 0, "A topology file.  This is required.  See config/example_topology.json for an example." },
   {"addresses", 'a', "FILE", 0, "An addresses file.  This is required.  See config/example_addresses.json for an example." },
-  {"otel_host", 'o', "HOST", 0, "Address of the OpenTelemetry collector used to receive traces from this server. This is required for ot-jaeger." },
-  {"otel_port", 'p', "NUM", 0, "Port of the OpenTelemetry collector used to receive traces from this server. This is required for ot-jaeger." },
+  {"otel_host", 'h', "HOST", 0, "Address of the OpenTelemetry collector to send spans. This is required for ot-jaeger." },
+  {"otel_port", 'p', "NUM", 0, "Port of the OpenTelemetry collector to send spans. This is required for ot-jaeger." },
   { 0 }
 };
 
@@ -92,7 +92,7 @@ static error_t parse_opt (int key, char *arg, struct argp_state *state) {
     case 'a':
       arguments->addresses_filename = arg;
       break;
-    case 'o':
+    case 'h':
       arguments->otel_collector_host = arg;
       break;
     case 'p':

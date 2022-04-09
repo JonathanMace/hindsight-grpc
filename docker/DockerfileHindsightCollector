@@ -11,4 +11,6 @@ RUN cd agent &&\
     mv main /hindsight_collector
 
 # Todo: more configuration
-ENTRYPOINT ["/hindsight_collector"]
+ENTRYPOINT ["/hindsight_collector", "-out", "hindsight_traces"]
+# to access the generated traces: 
+#   -v ${PWD}/hindsight_traces:/root/hindsight/hindsight_traces
