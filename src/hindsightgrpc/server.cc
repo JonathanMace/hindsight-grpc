@@ -438,12 +438,14 @@ void Request::Proceed(bool ok) {
     )
 
     if (!ok) {
+    // if (request_.mutable_hindsight()->triggerflag() && (rand() % 100 < 10)) {
       OPENTELEMETRY(
         span->SetStatus(opentelemetry::trace::StatusCode::kError, "RPC response was not OK");
       )
       HINDSIGHT(
         hs_->LogSpanStatus(span_id, (int) opentelemetry::trace::StatusCode::kError, "RPC response was not OK");
       )
+    // }
       REQUESTDEBUG(
         if (request_.debug()) {
           std::cout << "[DEBUG] RPC Response NOT ok\n";
@@ -653,11 +655,13 @@ void Request::Complete() {
 }
 
 SpanContext Request::extractContextFromRPC() {
+#ifdef PROPAGATOR
   // compare with trace metadata extracted from the received RPC
   auto defaults = opentelemetry::context::Context{};
   auto carrier = GrpcServerCarrier(&this->ctx_);
   auto received_context = handler_->propagator_->Extract(carrier, defaults);
   auto remote_span = opentelemetry::trace::GetSpan(received_context);
+#endif
 
   auto otel_context = request_.otel();
   auto trace_id_hex = nostd::string_view(otel_context.trace_id());
@@ -765,12 +769,13 @@ void ChildCall::SendCall() {
     request.set_debug(parent_->request_.debug());
   )
   OPENTELEMETRY(
-    // Inject the OT context into the gRPC context
     auto current_ctx = opentelemetry::context::RuntimeContext::GetCurrent();
+#ifdef PROPAGATOR
+    // Inject the OT context into the gRPC context
     GrpcClientCarrier carrier(&context);
     parent_->handler_->propagator_->Inject(carrier, current_ctx);
     context.AddMetadata("breadcrumb", parent_->handler_->local_address);
-
+#endif
     // inject current span id into the request
     SpanContext span_context = opentelemetry::trace::GetSpan(current_ctx)->GetContext();
     char tid_buffer[32];
