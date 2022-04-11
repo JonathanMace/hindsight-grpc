@@ -1,127 +1,17 @@
 import json
 
-
 CALL_MAP = {}
 API_EXEC = {}
-
-# todo: separate the server list into a config file
-SERVERS = ["pinky10", "pinky11", "pinky12", "pinky13", "pinky14",
-           "pinky15", "pinky16", "pinky17", "pinky18", "pinky19"]
-
-# todo: heterogeneous deployment
-NUM_CORES = 16
-NUM_SERVICES_PER_SERVER = int(NUM_CORES / 2)
-NUM_SERVICES = len(SERVERS) * NUM_SERVICES_PER_SERVER
-
-tmux = """
-send() {
-    tmux send "$1" ENTER;
-}
-
-server_setup () {
-    tmux select-pane -t $1
-    send "ssh $2"
-    send "docker load -i ~/docker_images/tracer_image.tar"
-}
-
-server_hindsight () {
-    send "docker run -it -v /home/zxie/hindsight-grpc/config/alibaba:/config/ \\
-        -d --name $1 --shm-size=2gb -p $2:$2 --rm tracer bash -c \\
-        \\"cd build; ./server -x $3 -a /config/sub_alibaba_addresses.json \\
-        -t /config/sub_alibaba_topology.json $1 \\
-        & cd /root/hindsight/agent/; \\
-        go run cmd/agent2/main.go -serv $1 -lc pinky09:5252 -r pinky09:5253\\""
-}
-
-server_run () {
-    tmux select-pane -t $1
-    if [ $4 = "hindsight" ] || [ $4 = "ot-hindsight" ]
-    then
-        server_hindsight $2 $3 $4
-    else
-        send "docker run -it -v /home/zxie/hindsight-grpc/config/alibaba:/config/ \\
-            -d --name $2 -p $3:$3 --rm tracer bash -c \\
-            \\"cd build; ./server -x $4 -c 16 -a /config/sub_alibaba_addresses.json \\
-            -t /config/sub_alibaba_topology.json -o pinky09 -p $5 $2\\""
-    fi
-}
-
-setup_servers () {
-__setup__
-}
-
-deploy_servers () {
-__deploy__
-}
-
-kill_servers () {
-__kill__
-}
-"""
-
-# directly change the policy in the generated config file
-otel_config = """
-receivers:
-__jaegers__
-
-processors:
-  tail_sampling:
-    decision_wait: 10s
-    num_traces: 10000000
-    policies: [
-        # current implementation is OR combination
-        # the trace will get sampled if any policy is triggered
-        { name: always_sample, type: always_sample },
-        # { name: latency, type: latency, latency: { threshold_ms: 100 } },
-        # {
-        #   name: probabilistic,
-        #   type: probabilistic,
-        #   probabilistic: { sampling_percentage: 0.1 },
-        # },
-        # {
-        #   name: status_code,
-        #   type: status_code,
-        #   status_code: { status_codes: [ERROR] },
-        # },
-        # {
-        #   # this one is not well defined
-        #   name: rate_limiting,
-        #   type: rate_limiting,
-        #   rate_limiting: { spans_per_second: 35 },
-        # },
-    ]
-
-exporters:
-  file:
-    path: ./gateway.json
-
-  logging:
-    loglevel: info
-    # number of messages initially logged each second.
-    sampling_initial: 5
-    # sampling rate after the initial messages are logged (every Mth message is logged)
-    sampling_thereafter: 5
-
-service:
-  pipelines:
-    traces:
-      receivers: [__receivers__]
-      processors: [tail_sampling]
-      exporters: [file, logging]
-"""
-
-jaeger = \
-    """  jaeger/{}:
-    protocols:
-      thrift_compact:
-        endpoint: 0.0.0.0:{}
-"""
+REACHED_API = set()
+P_THRESOLD = 1/1000000
+NUM_SERVICES = 80
 
 
-def expected_exec(api_exec, data):
-    # calculating expected execution time of each api for load balancing
-    import copy
-    api_expected = copy.deepcopy(api_exec)
+def expected_api_complete(data, root=None):
+    # completion time (includes waiting for child call) of each API
+    api_names = [service["name"]+api["name"]
+                 for service in data for api in service["apis"]]
+    api_expected = {i: API_EXEC[i] for i in api_names}
 
     sum_api_exec = 0
     while sum(api_expected.values()) - sum_api_exec > 1:
@@ -129,14 +19,19 @@ def expected_exec(api_exec, data):
         for service in data:
             for api in service["apis"]:
                 api_name = service["name"] + api["name"]
-                expected = api_exec[api_name]
+                if api_name not in REACHED_API:
+                    # this api is not or rarely reached
+                    continue
+                expected = API_EXEC[api_name]
                 for child in api["children"]:
                     child_name = child["service"] + child["api"]
-                    assert child_name in api_exec
+                    assert child_name in api_expected
                     expected += child["probability"] * \
                         api_expected[child_name] / 100
                 api_expected[api_name] = expected
-    return api_expected
+    if root:
+        api_expected = {k: api_expected[k] for k in api_expected if root in k}
+    return dict(sorted(api_expected.items(), key=lambda item: item[1]))
 
 
 def service_stat(call_map, get_pairs=False):
@@ -158,9 +53,40 @@ def expand_call_map(call_map, data):
         stat = service_stat(call_map)
         for service in data:
             for api in service["apis"]:
-                for child in api["children"]:
-                    call_map[service["name"]][api["name"]] = call_map[service["name"]][api["name"]].union(
-                        call_map[child["service"]][child["api"]])
+                child_services = [call_map[child["service"]]
+                                  [child["api"]] for child in api["children"]]
+                call_map[service["name"]][api["name"]] = set.union(
+                    call_map[service["name"]][api["name"]], *child_services)
+
+
+def expected_execution(root, data):
+    import queue
+    call_map = {}
+    traverse_queue = queue.Queue()
+    for service in data:
+        call_map[service["name"]] = {}
+        for api in service["apis"]:
+            call_map[service["name"]][api["name"]] = {
+                "expect": 0, "children": api["children"]}
+
+    p = 1 / len(call_map[root])
+    for api in call_map[root]:
+        call_map[root][api]["expect"] = p * API_EXEC[root + api]
+        traverse_queue.put((p, root, api))
+
+    while not traverse_queue.empty():
+        p, service, api = traverse_queue.get()
+        REACHED_API.add(service+api)
+        for child in call_map[service][api]["children"]:
+            p_child = child["probability"] / 100 * p
+            call_map[child["service"]][child["api"]
+                                       ]["expect"] += p_child * API_EXEC[service + api]
+            if p_child > P_THRESOLD:
+                traverse_queue.put((p_child, child["service"], child["api"]))
+
+    services = {s: sum([call_map[s][a]["expect"]
+                       for a in call_map[s]]) for s in call_map}
+    return sorted(services.items(), key=lambda item: item[1])
 
 
 if __name__ == '__main__':
@@ -200,46 +126,12 @@ if __name__ == '__main__':
     with open("alibaba/sub_alibaba_topology.json", "w") as f:
         json.dump({"services": sub_topo}, f, indent=2)
 
-    sub_addr = []
-    service_list = list(service_set)
+    services_execution = expected_execution(root, sub_topo)
+    print("expected average request latency", sum(
+        expected_api_complete(sub_topo, root).values()) / len(CALL_MAP[root]))
+    print("expected execution of each service", services_execution)
 
-    pointer = 0
-    otel_port = 6832
+    from gen_configs import mapping_services, write_configs
 
-    setup_servers = ""
-    deploy_servers = ""
-    kill_servers = ""
-    jaegers = ""
-    receivers = []
-    for server in SERVERS:
-        port = 50050
-        # todo: heterogeneous deployment
-        for service in service_list[pointer*NUM_SERVICES_PER_SERVER:(pointer+1)*NUM_SERVICES_PER_SERVER]:
-            sub_addr.append({"name": service, "deploy_addr": "0.0.0.0",
-                             "hostname": server, "port": str(port), "agent_port": "5050"})
-            deploy_servers += "\tserver_run {} {} {} {} {}\n".format(
-                pointer, service, port, "$1", otel_port)
-            jaegers += jaeger.format(otel_port, otel_port)
-            receivers.append("jaeger/"+str(otel_port))
-            port += 1
-            otel_port += 1
-
-        setup_servers += "\tserver_setup {} {}\n".format(pointer, server)
-        kill_servers += "\ttmux select-pane -t {};\tsend \"docker stop \$(docker ps -a -q)\"\n".format(
-            pointer)
-        pointer += 1
-
-    tmux = tmux.replace("__setup__", setup_servers)
-    tmux = tmux.replace("__deploy__", deploy_servers)
-    tmux = tmux.replace("__kill__", kill_servers)
-    otel_config = otel_config.replace("__jaegers__", jaegers)
-    otel_config = otel_config.replace("__receivers__", ",".join(receivers))
-
-    with open("alibaba/sub_alibaba_addresses.json", "w") as f:
-        json.dump({"addresses": sub_addr}, f, indent=2)
-
-    with open("alibaba/tmux_launch.sh", "w") as f:
-        f.write(tmux)
-
-    with open("alibaba/sub_alibaba_otel_config.yaml", "w") as f:
-        f.write(otel_config)
+    server_plan = mapping_services(services_execution, root)
+    write_configs(server_plan)
