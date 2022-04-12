@@ -93,7 +93,7 @@ static error_t parse_opt (int key, char *arg, struct argp_state *state) {
       arguments->addresses_filename = arg;
       break;
     case 'h':
-      arguments->otel_collector_host = arg;
+      arguments->otel_collector_host = std::string(arg);
       break;
     case 'p':
       arguments->otel_collector_port = atoi(arg);

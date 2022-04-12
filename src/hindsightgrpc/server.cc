@@ -367,13 +367,6 @@ void Request::Proceed(bool ok) {
     for (auto& child : api_info.children) {
       if (rand() % 100 < child.probability) {
         child_calls.push_back(&child);
-      } else {
-        OPENTELEMETRY(
-          span->AddEvent("Not making child call to " + child.unique_name);
-        )
-        HINDSIGHT(
-          hs_->LogSpanEvent(span_id, "Not making child call to " + child.unique_name);
-        )
       }
     }
 

@@ -16,6 +16,7 @@
 #include "opentelemetry/sdk/trace/samplers/always_on.h"
 #include "opentelemetry/sdk/trace/samplers/parent.h"
 #include "opentelemetry/sdk/trace/simple_processor.h"
+#include "opentelemetry/sdk/trace/batch_span_processor.h"
 #include "opentelemetry/sdk/trace/tracer_provider.h"
 #include "opentelemetry/trace/noop.h"
 
@@ -39,6 +40,12 @@ inline void initNoopOpenTelemetry() {
 inline void initTracer(std::unique_ptr<trace_sdk::SpanExporter>& exporter) {
   auto processor = std::unique_ptr<trace_sdk::SpanProcessor>(
       new trace_sdk::SimpleSpanProcessor(std::move(exporter)));
+
+  /* Batch span processor not working due to jaeger memory issues */
+  // trace_sdk::BatchSpanProcessorOptions options{};
+  // auto processor = std::unique_ptr<trace_sdk::SpanProcessor>(
+  // new trace_sdk::BatchSpanProcessor(std::move(exporter), options));
+
   std::vector<std::unique_ptr<trace_sdk::SpanProcessor>> processors;
   processors.push_back(std::move(processor));
   auto context = std::make_shared<trace_sdk::TracerContext>(

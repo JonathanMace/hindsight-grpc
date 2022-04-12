@@ -80,8 +80,8 @@ target_link_libraries(hs_grpc_proto
 # curl and thrift for jaeger backend
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake/")
 find_package(CURL REQUIRED)
-find_package(Thrift QUIET)
-find_package(nlohmann_json QUIET)
+find_package(Thrift REQUIRED)
+find_package(nlohmann_json REQUIRED)
 
 # Targets greeter_[async_](client|server)
 foreach(_target
