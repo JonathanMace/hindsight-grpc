@@ -25,6 +25,7 @@
 #include <map>
 #include <iterator>
 #include <csignal>
+#include <random>
 
 #include <grpc/support/log.h>
 #include <grpcpp/grpcpp.h>
@@ -44,7 +45,8 @@ static char args_doc[] = "SERV";
 
 static struct argp_option options[] = {
   {"concurrency",  'c', "NUM",  0,  "The number of concurrent client threads to run.  Each thread has its own RPC client.  Default 1." },
-  {"requests",  'r', "NUM",  0,  "The number of concurrent outstanding requests per client.  Default 1." },
+  {"requests",  'r', "NUM",  0,  "If running as an closed-loop client, this specifies the number of concurrent outstanding requests per client.  If running as an open-loop client, this specifies the request rate per second per client.  Default 1." },  
+  {"openloop",  'o', 0,  0,  "If set, runs as an open-loop client.  If left unset, runs as a closed-loop client" },
   {"limit",  'l', "LIMIT",  0,  "The total number of requests to submit before exiting.  Set to 0 for no limit.  Default 0." },
   {"debug",  'd', 0,  0,  "Print debug information on all servers.  If debug is enabled, the default value for limit will be set to 1." },
   {"topology", 't', "FILE", 0, "A topology file.  This is required.  See config/example_topology.json for an example." },
@@ -57,6 +59,7 @@ static struct argp_option options[] = {
 
 struct arguments {
   bool debug;
+  bool openloop;
   int concurrency;
   int requests;
   int limit;
@@ -77,6 +80,9 @@ static error_t parse_opt (int key, char *arg, struct argp_state *state) {
       break;
     case 'r':
       arguments->requests = atoi(arg);
+      break;
+    case 'o':
+      arguments->openloop = true;
       break;
     case 'l':
       arguments->limit = atoi(arg);
@@ -154,9 +160,23 @@ class HindsightGRPCClient {
   uint64_t interval; // microseconds
   // generating trace id in the client
   IdGenerator* id_generator = new RandomIdGenerator();
+  bool openloop;
+  int requests;
 
-  explicit HindsightGRPCClient(std::shared_ptr<Channel> channel, const std::map<std::string, hindsightgrpc::API> apis, uint64_t interval_s)
-      : stub_(HindsightGRPC::NewStub(channel)), apis_(apis), begin(now()), interval(interval_s * 1000000ULL) {}
+  // For generating openloop interarrival times
+  std::minstd_rand rng;
+  std::exponential_distribution<double> exp;
+
+  explicit HindsightGRPCClient(int id, std::shared_ptr<Channel> channel, 
+      const std::map<std::string, hindsightgrpc::API> apis, uint64_t interval_s, bool openloop, int requests)
+      : stub_(HindsightGRPC::NewStub(channel)), apis_(apis), begin(now()), interval(interval_s * 1000000ULL), 
+      openloop(openloop), requests(requests), rng(id), exp(((double) requests) / 1000000000.0) {}
+
+  void ExecNext() {
+    auto api_iter = apis_.begin();
+    std::advance(api_iter, rand() % apis_.size());
+    Exec(api_iter->first);
+  }
 
   // Assembles the client's payload and sends it to the server.
   void Exec(const std::string& api_name) {
@@ -212,51 +232,101 @@ class HindsightGRPCClient {
     uint32_t received_count = 0;
     sent_count = initial_requests;
 
+    // Both open-loop and closed-loop will poll the completion queue with a timeout.
+    // For closed-loop it will wake up every 100ms
+    // For open-loop the wake-up depends on request rate
+    gpr_timespec deadline;
+    deadline.clock_type = GPR_TIMESPAN;
+    deadline.tv_sec = 0;
+    deadline.tv_nsec = 100000000;
+
+    // Used for open-loop
+    uint64_t ns_per_request = 1000000000LL / requests;
+    uint64_t next_request_at = now() * 1000 + ns_per_request * ((double) rng()) / ((double) rng.max());
+
+    // If closed-loop, submit initial requests
+    if (!openloop) {
+      for (int i = 0; i < requests; i++) {
+        ExecNext();
+      }
+    }
+
     // Block until the next result is available in the completion queue "cq".
-    while (alive && cq_.Next(&got_tag, &ok)) {
-
-      // The tag in this example is the memory location of the call object
-      AsyncClientCall* call = static_cast<AsyncClientCall*>(got_tag);
-
-      // Verify that the request was completed successfully. Note that "ok"
-      // corresponds solely to the request for updates introduced by Finish().
-      if (!ok) {
-        if (!iserror) {
-          iserror = true;
-          std::cout << "Error in RPC CQ\n";
-        }
-      } else if (!call->status.ok()) {
-        if (!iserror) {
-          iserror = true;
-          std::cout << "Call did not return OK status\n";
+    while (alive) {
+      grpc::CompletionQueue::NextStatus status;
+      if (openloop) {
+        uint64_t t = now() * 1000;
+        if (t > next_request_at) {
+          status = grpc::CompletionQueue::NextStatus::TIMEOUT;
+        } else {
+          deadline.tv_sec = (next_request_at - t) / 1000000000LL;
+          deadline.tv_nsec = (next_request_at - t) % 1000000000LL;
+          status = cq_.AsyncNext(&got_tag, &ok, deadline);
         }
       } else {
-        /* Calculate statistics of successful completed requests */
-        iserror = false;
-        received_count++;
-        global_count++;
-
-        uint64_t request_latency = now() - call->start_time;
-        if (request_latency > max_latency) {
-          max_latency = request_latency;
-        } else if (request_latency < min_latency) {
-          min_latency = request_latency;
-        }
-        avg_latency += request_latency;
+        status = cq_.AsyncNext(&got_tag, &ok, deadline);
       }
 
-      // Once we're complete, deallocate the call object.
-      delete call;
+      if (status == grpc::CompletionQueue::NextStatus::TIMEOUT) {
 
-      // Submit next call
-      if (max_requests == 0 || sent_count < max_requests) {
-        // std::string api_name = apis_.begin()->first;
-        // Exec(api_name, flag_r); // The actual RPC call!
-        auto api_iter = apis_.begin();
-        std::advance(api_iter, rand() % apis_.size());
-        Exec(api_iter->first); // The actual RPC call!
-      } else if (received_count < max_requests) {
-        continue;
+        // Openloop submits requests on a timer
+        if (openloop) {
+          next_request_at += exp(rng);
+          if (max_requests == 0 || sent_count < max_requests) {
+            ExecNext();
+          } else if (received_count < max_requests) {
+            continue;
+          } else {
+            break;
+          }
+        }
+
+      } else if (status == grpc::CompletionQueue::NextStatus::GOT_EVENT) {
+
+        // The tag in this example is the memory location of the call object
+        AsyncClientCall* call = static_cast<AsyncClientCall*>(got_tag);
+
+        // Verify that the request was completed successfully. Note that "ok"
+        // corresponds solely to the request for updates introduced by Finish().
+        if (!ok) {
+          if (!iserror) {
+            iserror = true;
+            std::cout << "Error in RPC CQ\n";
+          }
+        } else if (!call->status.ok()) {
+          if (!iserror) {
+            iserror = true;
+            std::cout << "Call did not return OK status\n";
+          }
+        } else {
+          /* Calculate statistics of successful completed requests */
+          iserror = false;
+          received_count++;
+          global_count++;
+
+          uint64_t request_latency = now() - call->start_time;
+          if (request_latency > max_latency) {
+            max_latency = request_latency;
+          } else if (request_latency < min_latency) {
+            min_latency = request_latency;
+          }
+          avg_latency += request_latency;
+        }
+
+        // Once we're complete, deallocate the call object.
+        delete call;
+
+        // Closed loop keeps submitting requests when previous one completes
+        if (!openloop) {
+          if (max_requests == 0 || sent_count < max_requests) {
+            ExecNext();
+          } else if (received_count < max_requests) {
+            continue;
+          } else {
+            break;
+          }
+        }
+
       } else {
         break;
       }
@@ -374,11 +444,17 @@ int main(int argc, char** argv) {
   arguments.addresses_filename = NULL;
   arguments.interval = 10;
   arguments.sampling = 1;
+  arguments.openloop = false;
 
   /* Parse the arguments */
   argp_parse (&argp, argc, argv, 0, 0, &arguments);
 
   sample_probability = arguments.sampling;
+
+  if (arguments.requests < 1) {
+    std::cout << "Must use a positive value for -r --requests; got " << arguments.requests << std::endl;
+    return 1;
+  }
 
   /* If 'standalone' is specified as the service name, it is a special case */
   if (strcmp(arguments.service_name, "standalone") == 0) {
@@ -435,18 +511,13 @@ int main(int argc, char** argv) {
 
   std::vector<std::shared_ptr<HindsightGRPCClient>> clients;
   for (int i = 0; i < arguments.concurrency; i++) {
-    clients.push_back(std::make_shared<HindsightGRPCClient>(
-        grpc::CreateChannel(connection_address, grpc::InsecureChannelCredentials()), apis, arguments.interval));
+    clients.push_back(std::make_shared<HindsightGRPCClient>(i,
+        grpc::CreateChannel(connection_address, grpc::InsecureChannelCredentials()), apis, 
+        arguments.interval, arguments.openloop, arguments.requests));
 
     // Spawn reader thread that loops indefinitely
     threads.push_back(
         std::thread(&HindsightGRPCClient::AsyncCompleteRpc, clients[i]));
-
-    // Initiate the first REQUESTS calls
-    std::string api_name = apis.begin()->first;
-    for (int j = 0; j < arguments.requests; j++) {
-      clients[i]->Exec(api_name); // The actual RPC call!
-    }
   }
 
   std::atomic_bool printer_alive{true};

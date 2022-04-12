@@ -207,19 +207,26 @@ from the topology file to connect to.To run a standalone client, simply run
                              config/example_addresses.json for an example.
   -c, --concurrency=NUM      The number of concurrent client threads to run.
                              Each thread has its own RPC client.  Default 1.
-  -d, --debug                Print debug information on all servers.  This will
-                             be spammy -- use in conjunction with --limit.
+  -d, --debug                Print debug information on all servers.  If debug
+                             is enabled, the default value for limit will be
+                             set to 1.
   -i, --interval=NUM         Interval size in seconds, default 10.  Each trace
                              will log the interval when it was generated.
   -l, --limit=LIMIT          The total number of requests to submit before
                              exiting.  Set to 0 for no limit.  Default 0.
-  -r, --requests=NUM         The number of concurrent outstanding requests per
-                             client.  Default 1.
+  -o, --openloop             If set, runs as an open-loop client.  If left
+                             unset, runs as a closed-loop client
+  -r, --requests=NUM         If running as an closed-loop client, this
+                             specifies the number of concurrent outstanding
+                             requests per client.  If running as an open-loop
+                             client, this specifies the request rate per second
+                             per client.  Default 1.
+  -s, --sampling=NUM         Probability of head-based sampling. Default 1.
   -t, --topology=FILE        A topology file.  This is required.  See
                              config/example_topology.json for an example.
-  -s, --sampling=NUM         Probability of head-based sampling. Default 1.
   -?, --help                 Give this help list
       --usage                Give a short usage message
+
 
 Mandatory or optional arguments to long options are also mandatory or optional
 for any corresponding short options.
