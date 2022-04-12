@@ -24,6 +24,7 @@
 #include <chrono>
 #include <map>
 #include <iterator>
+#include <csignal>
 
 #include <grpc/support/log.h>
 #include <grpcpp/grpcpp.h>
@@ -135,6 +136,10 @@ uint32_t initial_requests;
 thread_local uint32_t sent_count;
 std::atomic_uint32_t global_count;
 
+
+std::atomic_bool alive;
+std::atomic_bool iserror;
+
 uint64_t now() {
   return std::chrono::duration_cast<std::chrono::microseconds>(
     std::chrono::high_resolution_clock::now().time_since_epoch()).count();
@@ -147,7 +152,6 @@ class HindsightGRPCClient {
   // request start time stamp
   uint64_t begin; // epoch time in microseconds
   uint64_t interval; // microseconds
-  std::vector<uint64_t> start_time;
   // generating trace id in the client
   IdGenerator* id_generator = new RandomIdGenerator();
 
@@ -155,11 +159,15 @@ class HindsightGRPCClient {
       : stub_(HindsightGRPC::NewStub(channel)), apis_(apis), begin(now()), interval(interval_s * 1000000ULL) {}
 
   // Assembles the client's payload and sends it to the server.
-  void Exec(const std::string& api_name, int flag_r) {
+  void Exec(const std::string& api_name) {
+
+    // Call object to store rpc data
+    AsyncClientCall* call = new AsyncClientCall;
+    call->start_time = now();
+
     // for client side statistics
     sent_count++;
-    start_time[flag_r] = now();
-    uint64_t interval = (start_time[flag_r] - begin) / this->interval;
+    uint64_t interval = call->start_time / this->interval;
 
     // Data we are sending to the server.
     ExecRequest request;
@@ -184,10 +192,6 @@ class HindsightGRPCClient {
     request.mutable_hindsight()->set_span_id(0);
     request.mutable_hindsight()->set_triggerflag(true);
 
-    // Call object to store rpc data
-    AsyncClientCall* call = new AsyncClientCall;
-    call->flag_r = flag_r;
-
     // Create the RPC object, but don't actually send it yet
     call->response_reader =
         stub_->PrepareAsyncExec(&call->context, request, &cq_);
@@ -209,30 +213,36 @@ class HindsightGRPCClient {
     sent_count = initial_requests;
 
     // Block until the next result is available in the completion queue "cq".
-    while (cq_.Next(&got_tag, &ok)) {
-      received_count++;
-      global_count++;
+    while (alive && cq_.Next(&got_tag, &ok)) {
 
       // The tag in this example is the memory location of the call object
       AsyncClientCall* call = static_cast<AsyncClientCall*>(got_tag);
-      int flag_r = call->flag_r;
-
-      uint64_t request_latency = now() - start_time[flag_r];
-      if (request_latency > max_latency) {
-        max_latency = request_latency;
-      } else if (request_latency < min_latency) {
-        min_latency = request_latency;
-      }
-      avg_latency += request_latency;
 
       // Verify that the request was completed successfully. Note that "ok"
       // corresponds solely to the request for updates introduced by Finish().
       if (!ok) {
-        std::cout << "Error in RPC CQ" << std::endl;
-        usleep(1000000);
+        if (!iserror) {
+          iserror = true;
+          std::cout << "Error in RPC CQ\n";
+        }
       } else if (!call->status.ok()) {
-        std::cout << "Call did not return OK status" << std::endl;
-        usleep(1000000);
+        if (!iserror) {
+          iserror = true;
+          std::cout << "Call did not return OK status\n";
+        }
+      } else {
+        /* Calculate statistics of successful completed requests */
+        iserror = false;
+        received_count++;
+        global_count++;
+
+        uint64_t request_latency = now() - call->start_time;
+        if (request_latency > max_latency) {
+          max_latency = request_latency;
+        } else if (request_latency < min_latency) {
+          min_latency = request_latency;
+        }
+        avg_latency += request_latency;
       }
 
       // Once we're complete, deallocate the call object.
@@ -244,14 +254,15 @@ class HindsightGRPCClient {
         // Exec(api_name, flag_r); // The actual RPC call!
         auto api_iter = apis_.begin();
         std::advance(api_iter, rand() % apis_.size());
-        Exec(api_iter->first, flag_r); // The actual RPC call!
+        Exec(api_iter->first); // The actual RPC call!
       } else if (received_count < max_requests) {
         continue;
       } else {
-        avg_latency /= received_count;
-        return;
+        break;
       }
     }
+
+    avg_latency /= received_count;
   }
 
  private:
@@ -268,7 +279,7 @@ class HindsightGRPCClient {
     Status status;
 
     // used for latency tracking
-    int flag_r;
+    uint64_t start_time;
 
     std::unique_ptr<ClientAsyncResponseReader<ExecReply>> response_reader;
   };
@@ -283,24 +294,71 @@ class HindsightGRPCClient {
   CompletionQueue cq_;
 };
 
-void printthread(std::atomic_bool* alive) {
+void printthread(struct arguments arguments, std::atomic_bool* alive, std::vector<std::shared_ptr<HindsightGRPCClient>>* clients) {
+  uint64_t start_running = now();
+
+  uint64_t print_every = 1000000;
+
   // print per second
-  uint64_t next_print = now() + 1000000;
+  uint64_t last_print = now();
   uint64_t current_count = global_count;
+  uint64_t next_print = last_print + print_every;
   while (*alive) {
-    while (*alive && now() < next_print) {
+    uint64_t t;
+    while ((t = now()) < next_print && *alive) {
       usleep(10000);
     }
-    std::cout << global_count - current_count << " requests/s \n";
+    uint64_t next_count = global_count;
+    uint64_t duration = t - last_print;
 
-    next_print = now() + 1000000;
-    current_count = global_count;
+    double duration_s = ((double) duration) / 1000000.0;
+    double tput = ((double) (next_count - current_count)) / duration_s;
+    printf("%.0f requests/s (%d total)\n", tput, (next_count - current_count));
+
+    next_print = next_print + print_every;
+    current_count = next_count;
+    last_print = t;
   }
+  
+  uint64_t t = now();
+  double throughput = 1000000. * global_count / (t - start_running);
+
+  uint64_t min_latency = 0xFFFFFFFFFFFFFFFF;
+  uint64_t max_latency = 0;
+  double avg_latency = 0;
+
+  for (auto client : (*clients)) {
+    min_latency = std::min(min_latency, client->min_latency);
+    max_latency = std::max(max_latency, client->max_latency);
+    avg_latency += client->avg_latency / arguments.concurrency / 1000;
+  }
+
+  std::cout << "Duration: " << ((t - start_running) / 1000000) << std::endl; 
+  std::cout << "Total requests: " << global_count << std::endl;
+  std::cout << "overall throughput: " << throughput << " requests/s\n";
+
+  std::cout << "Average / Max / Min latency of a request is: " << avg_latency
+            << "/" << max_latency / float(1000) << "/"
+            << min_latency / float(1000) << " ms\n";
 }
+
+void exitHandler(int signum) {
+  exit(signum);
+}
+
+void shutdownHandler(int signum) {
+  std::cout << "Exiting\n";
+  alive = false;
+
+  signal(SIGTERM, exitHandler);
+  signal(SIGINT, exitHandler);
+}
+
 
 char standalone_service_name[] = "service1";
 char standalone_topology_filename[] = "../config/single_server_topology.json";
 char standalone_addresses_filename[] = "../config/single_server_addresses.json";
+
 
 int main(int argc, char** argv) {
 
@@ -363,12 +421,18 @@ int main(int argc, char** argv) {
   } else {
     max_requests = debug ? 1 : 0;
   }
-  std::atomic_bool alive{true};
+  alive = true;
+  iserror = false;
+
+
+  // register signal SIGINT and signal handler
+  signal(SIGTERM, shutdownHandler);
+  signal(SIGINT, shutdownHandler);
+
 
   std::vector<std::thread> threads;
   const std::map<std::string, hindsightgrpc::API> apis = service_config.get_apis();
 
-  uint64_t start_running = now();
   std::vector<std::shared_ptr<HindsightGRPCClient>> clients;
   for (int i = 0; i < arguments.concurrency; i++) {
     clients.push_back(std::make_shared<HindsightGRPCClient>(
@@ -381,12 +445,13 @@ int main(int argc, char** argv) {
     // Initiate the first REQUESTS calls
     std::string api_name = apis.begin()->first;
     for (int j = 0; j < arguments.requests; j++) {
-      clients[i]->start_time.push_back(now());
-      clients[i]->Exec(api_name, j); // The actual RPC call!
+      clients[i]->Exec(api_name); // The actual RPC call!
     }
   }
 
-  std::thread printer = std::thread(&printthread, &alive);
+  std::atomic_bool printer_alive{true};
+
+  std::thread printer = std::thread(&printthread, arguments, &printer_alive, &clients);
 
 
   if (max_requests == 0) {
@@ -396,27 +461,9 @@ int main(int argc, char** argv) {
   for (int i = 0; i < threads.size(); i++) {
     threads[i].join();
   }
-  
-  double throughput = 1000000. * global_count / (now() - start_running);
 
-  alive = false;
+  printer_alive = false;
   printer.join();
-
-  uint64_t min_latency = 0xFFFFFFFFFFFFFFFF;
-  uint64_t max_latency = 0;
-  double avg_latency = 0;
-
-  for (auto client : clients) {
-    min_latency = std::min(min_latency, client->min_latency);
-    max_latency = std::max(max_latency, client->max_latency);
-    avg_latency += client->avg_latency / arguments.concurrency / 1000;
-  }
-
-  std::cout << "overall throughput: " << throughput << " requests/s\n";
-
-  std::cout << "Average / Max / Min latency of a request is: " << avg_latency
-            << "/" << max_latency / float(1000) << "/"
-            << min_latency / float(1000) << " ms\n";
 
   return 0;
 }
