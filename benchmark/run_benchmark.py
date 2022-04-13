@@ -22,6 +22,7 @@ parser.add_argument('-r', "--requests", metavar="NUM", type=int, default=1, help
 parser.add_argument('-openloop', "--openloop", action='store_true', help='Sets clients to -openloop mode')
 parser.add_argument('-s', "--sampling", metavar="NUM", type=str, default="", help='Sampling / trigger percentage to use.  With opentelemetry this sets head-sampling probability.  With hindsight this sets trigger percentage')
 parser.add_argument('-silent', "--silent", action='store_true', help='Prompt before proceeding')
+parser.add_argument('-d', "--duration", metavar="NUM", type=int, default=10, help='Benchmark duration')
 
 
 class Benchmark:
@@ -72,11 +73,19 @@ class Benchmark:
 
     def stop(self, args):
         for p in self.processes:
-            os.killpg(os.getpgid(p.pid), signal.SIGINT)
+            try:
+                os.killpg(os.getpgid(p.pid), signal.SIGINT)
+            except Exception as e:
+                print(str(e))                    
         for p in self.processes:
             p.wait()
         for f in self.files:
-            f.close()
+            try:
+                f.close()
+            except Exception as e:
+                print(str(e))
+        self.processes = []
+        self.files = []
     
     def run_client(self, args):
         cmd_args = ["./client"]
@@ -101,13 +110,15 @@ class Benchmark:
         self.processes.append(p)
     
     def run_servers(self, args):
+        trigger_installed = False
         for servicename, service in self.services.items():
             cmd_args = ["./server"]
             cmd_args += ["--addresses=%s" % self.addresses_filename]
             cmd_args += ["--topology=%s" % self.topology_filename]
             cmd_args += ["--concurrency=%d" % args.server_concurrency]
-            if args.sampling != "" and (args.tracing == "hindsight" or args.tracing == "ot-hindsight"):
+            if args.sampling != "" and (args.tracing == "hindsight" or args.tracing == "ot-hindsight") and not trigger_installed:
                 cmd_args += ["--trigger=7:%s" % args.sampling]
+                trigger_installed = True # only fire the trigger at one server
             if args.tracing == "ot-jaeger":
                 cmd_args += ["--otel_host=localhost"]
                 cmd_args += ["--otel_port=6833"] # all servers should be able to use same OT port
@@ -230,15 +241,24 @@ def run(args):
     benchmark.reset_shm(args)
     benchmark.mkdirs(args)
 
+    exit_flag = threading.Event()
 
+    def signal_handler(sig, frame):
+        print("Killing experiment processes...")
+        exit_flag.set()
+    signal.signal(signal.SIGINT, signal_handler)
+
+
+    print("Running for %d seconds" % args.duration)
     benchmark.run_servers(args)
     benchmark.run_backends(args)
     benchmark.run_agents(args)
     time.sleep(5)
     benchmark.run_client(args)
 
-    time.sleep(10)
+    exit_flag.wait(args.duration)
 
+    print("Stopping benchmark...")
     benchmark.stop(args)
 
 if __name__ == '__main__':
