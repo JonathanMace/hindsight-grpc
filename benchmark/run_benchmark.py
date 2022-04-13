@@ -9,20 +9,20 @@ import math
 import os
 
 parser = argparse.ArgumentParser(description='Run a hindsight-grpc benchmark')
-parser.add_argument("benchmark", metavar="BENCHMARK", type=str, help="Name of the benchmark to run.  Currently supported benchmarks: one two four")
 parser.add_argument("out", metavar="DIR", type=str, help="Output directory for process logs and results")
-parser.add_argument('-t', "--tmp", metavar="DIR", type=str, default="", help='Output directory for temporary output (primarily, collector traces).  If not specified then we wont write traces to disk')
-parser.add_argument('-hindsight', "--hindsight", metavar="PATH", type=str, default="~/hindsight", help='Path to hindsight directory')
-parser.add_argument('-ot', "--ot_collector", metavar="PATH", type=str, default="~/otel46/otelcontribcol_linux_amd64", help='Path to opentelemetry collector binary')
-parser.add_argument('-c', "--server_concurrency", metavar="NUM", type=int, default=8, help='Value to use for server --concurrency parameter')
-parser.add_argument('-nocompute', "--nocompute", action='store_true', help='Set servers to -nocompute mode')
-parser.add_argument('-tracing', "--tracing", metavar="TRACER", type=str, default="none", help='Tracer to use for server --tracing parameter.  Valid options come from the ./server binary -- none hindsight ot-jaeger etc.')
-parser.add_argument('-clients', "--clients", metavar="NUM", type=int, default=1, help='Number of concurrent clients for client --concurrency parameter.')
-parser.add_argument('-r', "--requests", metavar="NUM", type=int, default=1, help='Number of requests to configure for client --requests parameter.')
-parser.add_argument('-openloop', "--openloop", action='store_true', help='Sets clients to -openloop mode')
-parser.add_argument('-s', "--sampling", metavar="NUM", type=str, default="", help='Sampling / trigger percentage to use.  With opentelemetry this sets head-sampling probability.  With hindsight this sets trigger percentage')
-parser.add_argument('-silent', "--silent", action='store_true', help='Prompt before proceeding')
-parser.add_argument('-d', "--duration", metavar="NUM", type=int, default=10, help='Benchmark duration')
+parser.add_argument("--benchmark", metavar="BENCHMARK", type=str, default="two", help="Name of the benchmark to run.  Currently supported benchmarks: one two four.  Default two")
+parser.add_argument("--tmp", metavar="DIR", type=str, default="", help='Output directory for temporary output (primarily, collector traces).  If not specified then we wont write traces to disk')
+parser.add_argument("--hindsight", metavar="PATH", type=str, default="~/hindsight", help='Path to hindsight directory. Default ~/hindsight')
+parser.add_argument("--ot_collector", metavar="PATH", type=str, default="~/otel46/otelcontribcol_linux_amd64", help='Path to opentelemetry collector binary.  Default ~/otel46/otelcontribcol_linux_amd64')
+parser.add_argument("--server_concurrency", metavar="NUM", type=int, default=8, help='Value to use for server --concurrency parameter.  Default 8')
+parser.add_argument("--nocompute", action='store_true', help='Set servers to -nocompute mode.  Default false')
+parser.add_argument("--tracing", metavar="TRACER", type=str, default="none", help='Tracer to use for server --tracing parameter.  Valid options come from the ./server binary -- none hindsight ot-jaeger etc.  Default none')
+parser.add_argument('-c', "--clients", metavar="NUM", type=int, default=1, help='Number of concurrent clients for client --concurrency parameter.  Default 1.')
+parser.add_argument('-r', "--requests", metavar="NUM", type=int, default=1, help='Number of requests to configure for client --requests parameter.  Default 1')
+parser.add_argument("--openloop", action='store_true', help='Sets clients to -openloop mode.  Default false.')
+parser.add_argument('-s', "--sampling", metavar="NUM", type=str, default="", help='Sampling / trigger percentage to use.  With opentelemetry this sets head-sampling probability.  With hindsight this sets trigger percentage.  Default 0')
+parser.add_argument("--silent", action='store_true', help='By default we will prompt before proceeding with the experiment.  Set this to disable.')
+parser.add_argument('-d', "--duration", metavar="NUM", type=int, default=30, help='Benchmark duration in seconds.  Default 30')
 
 
 class Benchmark:
@@ -44,6 +44,46 @@ class Benchmark:
         for service in data["addresses"]:
             self.services[service["name"]] = service
     
+    def summarize(self, args):
+        print("Benchmark %s:" % (self.name, ))
+        print("  Writing output to %s" % args.out)
+        if args.tmp == "":
+            print("  Not writing temporary output")
+        else:
+            print("  Writing temporary output to %s" % args.tmp)
+
+        tracing = "tracing=%s" % args.tracing
+        if args.tracing=="hindsight" or args.tracing=="ot-hindsight":
+            if args.sampling == "":
+                tracing = "tracing=%s, no triggers" % args.tracing
+            else:
+                tracing = "tracing=%s, trigger=%s" % (args.tracing, args.sampling)
+        elif args.tracing.startswith("ot-"):
+            if args.sampling == "":
+                tracing = "tracing=%s, no sampling" % args.tracing
+            else:
+                tracing = "tracing=%s, head-sampling=%s" % (args.tracing, args.sampling)
+        
+        if args.nocompute:
+            print("  Servers: %d, concurrency=%d, %s" % (len(self.services), args.server_concurrency, tracing))
+        else:
+            print("  Servers: %d nocompute, concurrency=%d, %s" % (len(self.services), args.server_concurrency, tracing))
+        
+        if args.openloop:
+            print("  Clients: %d openloop, %d r/s (%d r/s total)" % (args.clients, args.requests, args.requests * args.clients))
+        else:
+            print("  Clients: %d closedloop, concurrency %d (%d total)" % (args.clients, args.requests, args.requests * args.clients))
+        
+        if args.tracing == "hindsight" or args.tracing=="ot-hindsight":
+            print("  Hindsight Agents: %d; 1 collector; 1 coordinator" % len(self.services))
+        elif args.tracing == "ot-jaeger":
+            print("  OpenTelemetry Collectors: 1")
+        
+        print("Benchmark duration: %ds" % args.duration)
+        
+
+
+    
     def reset_shm(self, args):
         files = ["complete_queue", "triggers_queue", "pool", "breadcrumbs_queue", "available_queue"]
         for service in self.services:
@@ -58,18 +98,18 @@ class Benchmark:
         if not os.path.isdir(args.out):
             print("out dir %s does not exist." % args.out)
             mkdirs = True
-        if args.tmp:
+        if args.tmp != "":
             if not os.path.isdir(args.tmp):
                 print("tmp dir %s does not exist." % args.tmp)
                 mkdirs = True
-        if mkdirs:
+        if mkdirs and not args.silent:
             print("Press <return> to create it or CTRL-C to abort")
             input()
         
         if not os.path.isdir(args.out):
             os.makedirs(args.out)
-        if args.tmp and not os.path.isdir(args.tmp):
-            os.makedirs(args.out)
+        if args.tmp != "" and not os.path.isdir(args.tmp):
+            os.makedirs(args.tmp)
 
     def stop(self, args):
         for p in self.processes:
@@ -148,6 +188,7 @@ class Benchmark:
             cmd_args += ["-port", service["agent_port"]]
             cmd_args += ["-lc", "localhost:5252"]
             cmd_args += ["-r", "localhost:5253"]
+            cmd_args += ["-rate", 10]
 
             cmd = [str(v) for v in cmd_args]
             print(" ".join(cmd))
@@ -165,7 +206,7 @@ class Benchmark:
                 "go", "run", "cmd/collector/main.go",
                 "-port", "5253"
             ]
-            if args.tmp:
+            if args.tmp != "":
                 cmd_args += ["-out", "%s/collector.out" % args.tmp]
 
             cmd = [str(v) for v in cmd_args]
@@ -184,7 +225,7 @@ class Benchmark:
                 "go", "run", "cmd/coordinator/main.go",
                 "-port", "5252"
             ]
-            if args.tmp:
+            if args.tmp != "":
                 cmd_args += ["-out", "%s/coordinator.out" % args.tmp]
 
             cmd = [str(v) for v in cmd_args]
@@ -235,9 +276,19 @@ def run(args):
         print("Unknown benchmark %s" % args.benchmark)
         print("Expected one of: %s" % list(benchmarks.keys()))
         exit(1)
+
+    if args.tracing == "ot-jaeger" and args.tmp == "":
+        print("Cannot run ot-jaeger tracing without setting --tmp directory")
+        exit(1)
     
     benchmark = benchmarks[args.benchmark]
     benchmark.load()
+    benchmark.summarize(args)
+
+    if not args.silent:
+        print("Proceed with benchmark %s? Press <return> to continue or CTRL-C to abort" % args.benchmark)
+        input()
+
     benchmark.reset_shm(args)
     benchmark.mkdirs(args)
 
@@ -252,8 +303,8 @@ def run(args):
     print("Running for %d seconds" % args.duration)
     benchmark.run_servers(args)
     benchmark.run_backends(args)
-    benchmark.run_agents(args)
     time.sleep(5)
+    benchmark.run_agents(args)
     benchmark.run_client(args)
 
     exit_flag.wait(args.duration)
