@@ -138,9 +138,7 @@ bool debug;
 float sample_probability;
 
 uint32_t max_requests;
-uint32_t initial_requests;
-thread_local uint32_t sent_count;
-std::atomic_uint32_t global_count;
+std::atomic_uint64_t global_count;
 
 
 std::atomic_bool alive;
@@ -186,7 +184,6 @@ class HindsightGRPCClient {
     call->start_time = now();
 
     // for client side statistics
-    sent_count++;
     uint64_t interval = call->start_time / this->interval;
 
     // Data we are sending to the server.
@@ -229,8 +226,9 @@ class HindsightGRPCClient {
     void* got_tag;
     bool ok = false;
 
+    uint32_t start_recording = now() + 1000000; // 1 second lead-in before recording request latency
+    uint32_t sent_count = 0;
     uint32_t received_count = 0;
-    sent_count = initial_requests;
 
     // Both open-loop and closed-loop will poll the completion queue with a timeout.
     // For closed-loop it will wake up every 100ms
@@ -247,6 +245,7 @@ class HindsightGRPCClient {
     // If closed-loop, submit initial requests
     if (!openloop) {
       for (int i = 0; i < requests; i++) {
+        sent_count++;
         ExecNext();
       }
     }
@@ -273,6 +272,7 @@ class HindsightGRPCClient {
         if (openloop) {
           next_request_at += exp(rng);
           if (max_requests == 0 || sent_count < max_requests) {
+            sent_count++;
             ExecNext();
           } else if (received_count < max_requests) {
             continue;
@@ -304,13 +304,15 @@ class HindsightGRPCClient {
           received_count++;
           global_count++;
 
-          uint64_t request_latency = now() - call->start_time;
-          if (request_latency > max_latency) {
-            max_latency = request_latency;
-          } else if (request_latency < min_latency) {
-            min_latency = request_latency;
+          if (call->start_time > start_recording) {
+            uint64_t request_latency = now() - call->start_time;
+            if (request_latency > max_latency) {
+              max_latency = request_latency;
+            } else if (request_latency < min_latency) {
+              min_latency = request_latency;
+            }
+            avg_latency += request_latency;
           }
-          avg_latency += request_latency;
         }
 
         // Once we're complete, deallocate the call object.
@@ -365,13 +367,18 @@ class HindsightGRPCClient {
 };
 
 void printthread(struct arguments arguments, std::atomic_bool* alive, std::vector<std::shared_ptr<HindsightGRPCClient>>* clients) {
+  // Ignore first second of requests
+  uint64_t lead_in = 1000000;
+  usleep(lead_in);
+
   uint64_t start_running = now();
+  uint64_t start_count = global_count;
 
   uint64_t print_every = 1000000;
 
   // print per second
-  uint64_t last_print = now();
-  uint64_t current_count = global_count;
+  uint64_t last_print = start_running;
+  uint64_t current_count = start_count;
   uint64_t next_print = last_print + print_every;
   while (*alive) {
     uint64_t t;
@@ -391,7 +398,7 @@ void printthread(struct arguments arguments, std::atomic_bool* alive, std::vecto
   }
   
   uint64_t t = now();
-  double throughput = 1000000. * global_count / (t - start_running);
+  double throughput = 1000000. * (global_count-start_count) / (t - start_running);
 
   uint64_t min_latency = 0xFFFFFFFFFFFFFFFF;
   uint64_t max_latency = 0;
@@ -404,7 +411,7 @@ void printthread(struct arguments arguments, std::atomic_bool* alive, std::vecto
   }
 
   std::cout << "Duration: " << ((t - start_running) / 1000000) << std::endl; 
-  std::cout << "Total requests: " << global_count << std::endl;
+  std::cout << "Total requests: " << (global_count-start_count) << std::endl;
   std::cout << "overall throughput: " << throughput << " requests/s\n";
 
   std::cout << "Average / Max / Min latency of a request is: " << avg_latency
@@ -491,7 +498,6 @@ int main(int argc, char** argv) {
   // Now set up the client threads
   debug = arguments.debug;
   global_count = 0;
-  initial_requests = arguments.requests;
   if (arguments.limit >= 0) {
     max_requests = arguments.limit;
   } else {
