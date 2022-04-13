@@ -35,11 +35,10 @@ namespace hindsightgrpc {
                 std::vector<Outcall> children;
                 for (auto chit : ait["children"]) {
                     std::string service_name(chit["service"]);
-                    Outcall child = Outcall(chit["service"],
-                                            chit["api"],
-                                            chit["probability"],
-                            addresses[service_name].connection_address,
-                            addresses[service_name].breadcrumb);
+                    Outcall child =
+                        Outcall(chit["service"], chit["api"], chit["probability"],
+                                addresses[service_name].connection_addresses,
+                                addresses[service_name].breadcrumbs);
                     children.push_back(child);
                 }
                 API api = API(ait["name"], ait["exec"], children);
@@ -60,11 +59,15 @@ namespace hindsightgrpc {
         std::map<std::string, AddressInfo> addresses;
 
         for (auto it : global_config["addresses"]) {
-            addresses[it["name"]] = AddressInfo(it["name"],
+            if (it.count("instances") == 0) {
+                addresses[it["name"]] = AddressInfo(it["name"],
                                                 it["port"],
                                                 it["deploy_addr"],
                                                 it["hostname"],
                                                 it["agent_port"]);
+            } else {
+                addresses[it["name"]] = AddressInfo(it["name"], it["deploy_addr"], it["instances"]);
+            }
         }
 
         return addresses;

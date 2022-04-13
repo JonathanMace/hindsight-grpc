@@ -486,7 +486,7 @@ int main(int argc, char** argv) {
     std::cerr << "Unable to find service " << arguments.service_name << " in topology " << arguments.topology_filename << std::endl;
     return 1; 
   }
-  std::string connection_address = addresses[arguments.service_name].connection_address;
+  std::vector<std::string> connection_addresses = addresses[arguments.service_name].connection_addresses;
 
   // Now set up the client threads
   debug = arguments.debug;
@@ -511,9 +511,12 @@ int main(int argc, char** argv) {
 
   std::vector<std::shared_ptr<HindsightGRPCClient>> clients;
   for (int i = 0; i < arguments.concurrency; i++) {
+    // clients.push_back(std::make_shared<HindsightGRPCClient>(i,
+    //     grpc::CreateChannel(connection_address, grpc::InsecureChannelCredentials()), apis, 
+    //     arguments.interval, arguments.openloop, arguments.requests));
+    auto connection_address = connection_addresses[rand() % connection_addresses.size()];
     clients.push_back(std::make_shared<HindsightGRPCClient>(i,
-        grpc::CreateChannel(connection_address, grpc::InsecureChannelCredentials()), apis, 
-        arguments.interval, arguments.openloop, arguments.requests));
+        grpc::CreateChannel(connection_address, grpc::InsecureChannelCredentials()), apis, arguments.interval, arguments.openloop, arguments.requests));
 
     // Spawn reader thread that loops indefinitely
     threads.push_back(

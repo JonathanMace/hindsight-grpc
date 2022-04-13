@@ -41,6 +41,7 @@ static struct argp_option options[] = {
   {"addresses", 'a', "FILE", 0, "An addresses file.  This is required.  See config/example_addresses.json for an example." },
   {"otel_host", 'h', "HOST", 0, "Address of the OpenTelemetry collector to send spans. This is required for ot-jaeger." },
   {"otel_port", 'p', "NUM", 0, "Port of the OpenTelemetry collector to send spans. This is required for ot-jaeger." },
+  {"instance_id", 'i', "NUM", 0, "Instance id of the assigned service. Default 0." },
   { 0 }
 };
 
@@ -53,6 +54,7 @@ struct arguments {
   char* addresses_filename;
   std::string otel_collector_host;
   int otel_collector_port;
+  int instance_id;
   std::map<int, float> triggers;
 };
 
@@ -98,6 +100,9 @@ static error_t parse_opt (int key, char *arg, struct argp_state *state) {
     case 'p':
       arguments->otel_collector_port = atoi(arg);
       break;
+    case 'i':
+      arguments->instance_id = atoi(arg);
+      break;
     case ARGP_KEY_ARG:
       if (state->arg_num >= 1)
         /* Too many arguments. */
@@ -137,6 +142,7 @@ int main(int argc, char** argv) {
   arguments.addresses_filename = NULL;
   arguments.otel_collector_host = "none";
   arguments.otel_collector_port = -1;
+  arguments.instance_id = 0;
 
   /* Parse the arguments */
   argp_parse (&argp, argc, argv, 0, 0, &arguments);
@@ -191,7 +197,7 @@ int main(int argc, char** argv) {
     hindsightgrpc::set_opentelemetry_enabled(false);
 
     hindsightgrpc::AddressInfo info = addresses[arguments.service_name];
-    std::string breadcrumb = info.hostname + ":" + info.agent_port;
+    std::string breadcrumb = info.breadcrumbs[arguments.instance_id];
     hindsightgrpc::initHindsight(std::string(arguments.service_name), breadcrumb);
 
   } else if (arguments.tracing == "ot-hindsight") {
@@ -200,7 +206,7 @@ int main(int argc, char** argv) {
     hindsightgrpc::set_opentelemetry_enabled(true);
 
     hindsightgrpc::AddressInfo info = addresses[arguments.service_name];
-    std::string breadcrumb = info.hostname + ":" + info.agent_port;
+    std::string breadcrumb = info.breadcrumbs[arguments.instance_id];
     hindsightgrpc::initHindsightOpenTelemetry(std::string(arguments.service_name), breadcrumb);
 
   } else if (arguments.tracing == "ot-stdout") {
@@ -249,7 +255,9 @@ int main(int argc, char** argv) {
   }
 
   // Start the server
-  hindsightgrpc::ServerImpl server(service_config, addresses, arguments.nocompute, arguments.triggers);
+  hindsightgrpc::ServerImpl server(service_config, addresses,
+                                   arguments.nocompute, arguments.triggers,
+                                   arguments.instance_id);
   server.Run(arguments.server_threads);
   server.Join();
 

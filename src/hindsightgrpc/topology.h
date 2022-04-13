@@ -20,25 +20,68 @@ namespace hindsightgrpc {
   struct AddressInfo {
     public:
       AddressInfo(std::string name, std::string port, std::string deploy_addr, std::string hostname, std::string agent_port) 
-      : hostname(hostname), name(name), deploy_addr(deploy_addr), port(port), agent_port(agent_port) {
-        connection_address = hostname + ":" + port;
-        breadcrumb = hostname + ":" + agent_port;
+      : name(name), deploy_addr(deploy_addr) {
+        hostnames.push_back(hostname);
+        ports.push_back(port);
+        agent_ports.push_back(agent_port);
+        connection_addresses.push_back(hostname + ":" + port);
+        breadcrumbs.push_back(hostname + ":" + agent_port);
+        num_instances = 1;
+      }
+      AddressInfo(std::string name, std::string deploy_addr, std::vector<json> instances)
+      : name(name), deploy_addr(deploy_addr) {
+        for (auto i : instances) {
+          std::string hostname = i["hostname"];
+          std::string port = i["port"];
+          std::string agent_port = i["agent_port"];
+          hostnames.push_back(hostname);
+          ports.push_back(port);
+          agent_ports.push_back(agent_port);
+          connection_addresses.push_back(hostname + ":" + port);
+          breadcrumbs.push_back(hostname + ":" + agent_port);
+        }
+        num_instances = instances.size();
       }
       AddressInfo() {}
-      std::string hostname;
-      std::string port;
+      // std::string hostname;
+      // std::string port;
       std::string deploy_addr;
       std::string name;
-      std::string agent_port;
-      std::string connection_address;
-      std::string breadcrumb;
+      // std::string agent_port;
+      // std::string connection_address;
+      // std::string breadcrumb;
+      std::vector<std::string> hostnames;
+      std::vector<std::string> ports;
+      std::vector<std::string> agent_ports;
+      std::vector<std::string> connection_addresses;
+      std::vector<std::string> breadcrumbs;
       // std::string get_connection_address() { return hostname + ":" + port; }
       // std::string get_breadcrumb() { return hostname + ":" + agent_port; }
+      int num_instances;
   };
 
   /* A potential outgoing call to an api in a different service*/
   class Outcall {
     public:
+      Outcall(std::string service_name, std::string api_name, int probability,
+              std::vector<std::string> connection_addresses,
+              std::vector<std::string> breadcrumbs)
+          : service_name(service_name),
+            api_name(api_name),
+            probability(probability) {
+        unique_name = service_name + ":" + api_name;
+        int num_instances = connection_addresses.size();
+        assert(num_instances == breadcrumbs.size());
+        if (num_instances == 1) {
+          server_addr = connection_addresses[0];
+          breadcrumb = breadcrumbs[0];
+        } else {
+          for (int i = 0; i < num_instances; i++) {
+            subcalls.push_back(Outcall(service_name, api_name, probability,
+                                      connection_addresses[i], breadcrumbs[i]));
+          }
+        }
+      }
       Outcall(std::string service_name, std::string api_name, int probability, std::string server_addr, std::string breadcrumb) 
       : service_name(service_name), api_name(api_name), probability(probability), server_addr(server_addr), breadcrumb(breadcrumb) {
         unique_name = service_name + ":" + api_name;
@@ -61,6 +104,8 @@ namespace hindsightgrpc {
       int probability;
       std::string server_addr;
       std::string breadcrumb;
+      // revealed when picking a instance for the service
+      std::vector<Outcall> subcalls;
   };
 
   /* An API provided by the service */
