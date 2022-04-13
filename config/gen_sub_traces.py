@@ -9,6 +9,7 @@ NUM_SERVICES = 80
 
 def expected_api_complete(data, root=None):
     # completion time (includes waiting for child call) of each API
+    # todo: pruning non-reachable APIs out
     api_names = [service["name"]+api["name"]
                  for service in data for api in service["apis"]]
     api_expected = {i: API_EXEC[i] for i in api_names}
@@ -113,7 +114,7 @@ if __name__ == '__main__':
     for i, n in enumerate(service_paris[1][::-1]):
         if NUM_SERVICES >= n:
             root = list(service_paris[0])[-i-1]
-            print("root service is {} with {} services".format(root, n))
+            print("root service is {} with {} dependent services".format(root, n))
             service_set = set.union(*list(CALL_MAP[root].values()))
             assert(len(service_set) == n)
             break
@@ -127,9 +128,9 @@ if __name__ == '__main__':
         json.dump({"services": sub_topo}, f, indent=2)
 
     services_execution = expected_execution(root, sub_topo)
-    print("expected average request latency", sum(
-        expected_api_complete(sub_topo, root).values()) / len(CALL_MAP[root]))
-    print("expected execution of each service", services_execution)
+    # print("expected average request latency", sum(
+    #     expected_api_complete(sub_topo, root).values()) / len(CALL_MAP[root]))
+    # print("expected execution of each service", services_execution)
 
     from gen_configs import mapping_services, write_configs
 
