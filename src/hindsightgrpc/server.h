@@ -70,7 +70,8 @@ extern void set_opentelemetry_enabled(bool is_enabled);
 /* A simple async gRPC server that can run multiple threads. */
 class ServerImpl final {
  public:
-  ServerImpl(ServiceConfig config, std::map<std::string, AddressInfo> addresses, bool nocompute, std::map<int, float> triggers);
+  ServerImpl(ServiceConfig config, std::map<std::string, AddressInfo> addresses,
+             bool nocompute, std::map<int, float> triggers, int instance_id);
   ~ServerImpl();
 
   /* Runs the specified number of handler threads */
@@ -95,6 +96,9 @@ class ServerImpl final {
 
   // Triggering
   std::map<int, uint64_t> triggers;
+
+  // instance id
+  const int instance_id;
 
  private:
   // Clients to other RPC servers
