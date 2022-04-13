@@ -83,13 +83,14 @@ void set_opentelemetry_enabled(bool is_enabled) {
 ServerImpl::ServerImpl(ServiceConfig config,
                        std::map<std::string, AddressInfo> addresses,
                        bool nocompute, std::map<int, float> triggers,
-                       int instance_id)
+                       int instance_id, int max_outstanding_requests)
     : alive(true),
       clients(),
       config(config),
       addresses(addresses),
       nocompute_(nocompute),
-      instance_id(instance_id) {
+      instance_id(instance_id),
+      max_outstanding_requests(max_outstanding_requests) {
   for (auto &p : triggers) {
     // trigger probabilities are typically small (e.g. 0.1, 0.01) so
     // we don't use, e.g. rand() % p to decide to trigger. instead we
@@ -192,7 +193,10 @@ parent_span_id + 4 : "HindsightGRPC/Exec/Complete"
 
 void ServerHandler::PrepareNextRequest() {
   // The completion queue stuff happens within the request class
-  new Request(this, request_id_seed++);
+  if (outstanding_requests < server_->max_outstanding_requests) {
+    new Request(this, request_id_seed++);
+    outstanding_requests++;
+  }
 }
 
 // Assumed not to be thread safe
@@ -530,6 +534,9 @@ void Request::Proceed(bool ok) {
     HINDSIGHT(
       hs_->LogSpanEnd(span_id);
     )
+
+    handler_->outstanding_requests--;
+    handler_->PrepareNextRequest();
 
     // Once in the FINISH state, deallocate ourselves (CallData).
     delete this;

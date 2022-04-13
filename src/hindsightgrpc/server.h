@@ -71,7 +71,7 @@ extern void set_opentelemetry_enabled(bool is_enabled);
 class ServerImpl final {
  public:
   ServerImpl(ServiceConfig config, std::map<std::string, AddressInfo> addresses,
-             bool nocompute, std::map<int, float> triggers, int instance_id);
+             bool nocompute, std::map<int, float> triggers, int instance_id, int max_outstanding_requests);
   ~ServerImpl();
 
   /* Runs the specified number of handler threads */
@@ -100,6 +100,9 @@ class ServerImpl final {
   // instance id
   const int instance_id;
 
+  // Admission control -- max requests per handler
+  const int max_outstanding_requests;
+
  private:
   // Clients to other RPC servers
   std::mutex clients_mutex;
@@ -122,7 +125,7 @@ class ServerHandler {
  public:
   ServerHandler(ServerImpl* server, int handlerid, ServerCompletionQueue* cq, std::string local_address, ServiceConfig config) :
     server_(server), handlerid_(handlerid), cq_(cq), request_id_seed(0),
-    clients(), local_address(local_address), config(config) {
+    clients(), local_address(local_address), config(config), outstanding_requests(0) {
       tracer_ = opentelemetry::trace::Provider::GetTracerProvider()->GetTracer("hindsight");
       propagator_ = opentelemetry::context::propagation::GlobalTextMapPropagator::GetGlobalPropagator();
     }
@@ -148,6 +151,9 @@ class ServerHandler {
 
   // Hindsight stuff
   std::string local_address;
+
+  // Admission control
+  int outstanding_requests;
 };
 
 class Request;

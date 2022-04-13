@@ -229,6 +229,7 @@ class HindsightGRPCClient {
     uint32_t start_recording = now() + 1000000; // 1 second lead-in before recording request latency
     uint32_t sent_count = 0;
     uint32_t received_count = 0;
+    uint64_t max_outstanding = 2 * requests;
 
     // Both open-loop and closed-loop will poll the completion queue with a timeout.
     // For closed-loop it will wake up every 100ms
@@ -272,8 +273,10 @@ class HindsightGRPCClient {
         if (openloop) {
           next_request_at += exp(rng);
           if (max_requests == 0 || sent_count < max_requests) {
-            sent_count++;
-            ExecNext();
+            if (sent_count - received_count < max_outstanding) {
+              sent_count++;
+              ExecNext();
+            }
           } else if (received_count < max_requests) {
             continue;
           } else {

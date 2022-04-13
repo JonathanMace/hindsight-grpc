@@ -55,6 +55,7 @@ struct arguments {
   std::string otel_collector_host;
   int otel_collector_port;
   int instance_id;
+  int max_outstanding_requests;
   std::map<int, float> triggers;
 };
 
@@ -143,6 +144,7 @@ int main(int argc, char** argv) {
   arguments.otel_collector_host = "none";
   arguments.otel_collector_port = -1;
   arguments.instance_id = 0;
+  arguments.max_outstanding_requests = 100;
 
   /* Parse the arguments */
   argp_parse (&argp, argc, argv, 0, 0, &arguments);
@@ -257,7 +259,7 @@ int main(int argc, char** argv) {
   // Start the server
   hindsightgrpc::ServerImpl server(service_config, addresses,
                                    arguments.nocompute, arguments.triggers,
-                                   arguments.instance_id);
+                                   arguments.instance_id, arguments.max_outstanding_requests);
   server.Run(arguments.server_threads);
   server.Join();
 
