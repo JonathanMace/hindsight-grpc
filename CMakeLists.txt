@@ -90,7 +90,7 @@ foreach(_target
   target_include_directories(${_target} PRIVATE ${OPENTELEMETRY_CPP_INCLUDE_DIRS})
   target_link_libraries(${_target}
     hs_grpc_proto
-    tracer
+    /usr/local/lib/libtracer.a
     ${OPENTELEMETRY_CPP_LIBRARIES}
     ${_REFLECTION}
     ${_GRPC_GRPCPP}
