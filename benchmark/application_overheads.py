@@ -1,4 +1,5 @@
 import json
+import csv
 import time
 import subprocess
 import signal
@@ -17,12 +18,21 @@ parser.add_argument("--ot_collector", metavar="PATH", type=str, default="~/otel4
 parser.add_argument("--server_concurrency", metavar="NUM", type=int, default=8, help='Value to use for server --concurrency parameter.  Default 8.')
 parser.add_argument("--nocompute", action='store_true', help='Set servers to -nocompute mode.  Default false')
 parser.add_argument("--verbose", action='store_true', help='Print more info about experiments')
+parser.add_argument("--fromscratch", action='store_true', help='By default if results already exist for an experiment it will be skipped.  Set this flag to re-run all experiments from scratch even if there are existing results.')
+parser.add_argument("--results", action='store_true', help='Run with this flag to skip actually running the experiments and just process existing results')
 parser.add_argument("--tracing", metavar="TRACER", type=str, default="none,hindsight,ot-jaeger", help='Tracers to use as comma-separated list.  Default none,hindsight,ot-jaeger')
-parser.add_argument("--openloop", metavar="NUM", type=str, default="32,128,320,1280", help='Integers as a comma-separated list.  Will run open-loop experiments for each integer specified as the request rate.  Default 32,128,320,1280.  Rates are per-client')
+parser.add_argument("--openloop", metavar="NUM", type=str, default="32,64,96,128,160,192,224,256,288,320,352,384,416,448,480,512,544,576,608,640,672,704,736,768,800,832,864,896,928,960,992,1024,1056,1088,1120,1152,1184,1216,1248,1280,1312,1344,1376,1408,1440,1472,1504,1536,1568,1600,1632,1664,1696,1728,1760,1792,1824,1856,1888,1920,1952,1984,2016,2048,2080,2112,2144,2176,2208,2240,2272,2304,2336,2368,2400,2432,2464,2496,2528", help='Integers as a comma-separated list.  Will run open-loop experiments for each integer specified as the request rate.  Default 32,64,128,256,384,512,640,768,896,1024,1152,1280,1408,1536,1664,1792,1920,2048,2176,2304,2432.  Rates are per-client')
 parser.add_argument("--closedloop", metavar="NUM", type=str, default="4", help='Integers as a comma-separated list.  Will run closed-loop experiments for each integer specified as the concurrency.  Default 4.  Rates are per-client')
 parser.add_argument("--clients", metavar="NUM", type=str, default="32", help='Number of clients to run. Default 32.')
 parser.add_argument('-s', "--sampling", metavar="NUM", type=str, default="0,0.01,0.1,1", help='Sampling / trigger percentage to use.  With opentelemetry this sets head-sampling probability.  With hindsight this sets trigger percentage.  Comma-separated string of floats.  Default 0,0.01,0.1,1')
-parser.add_argument('-d', "--duration", metavar="NUM", type=int, default=10, help='Benchmark duration')
+parser.add_argument('-d', "--duration", metavar="NUM", type=int, default=60, help='Benchmark duration')
+
+cutoffs = {
+  "ot-jaeger": {
+    "1": 15000,
+    "0.1": 50000
+  }
+}
 
 def make_cmd(args, outdir, tmpdir, tracing, requests, sampling, openloop):
   cmd_args = ["python3", "run_benchmark.py"]
@@ -61,23 +71,9 @@ def make_cmds(args):
 
   cmds = []
 
-  # Do openloops first
-  for requests in openloops:
-    rate = int(requests) * int(args.clients)
-    for tracer in tracers:
-      if tracer == "none":
-        experiment_name = "openloop-%d-notracing" % (rate, )
-        outdir = "%s/%s" % (base_outdir, experiment_name)
-        tmpdir = "%s/%s" % (base_tmpdir, experiment_name)
-        cmds.append(make_cmd(args, outdir, tmpdir, tracer, requests, "0", True))
-      else:
-        for samplerate in samplerates:
-          experiment_name = "openloop-%d-%s-%s" % (rate, tracer, samplerate)
-          outdir = "%s/%s" % (base_outdir, experiment_name)
-          tmpdir = "%s/%s" % (base_tmpdir, experiment_name)
-          cmds.append(make_cmd(args, outdir, tmpdir, tracer, requests, samplerate, True))
+  skipped = dict()
 
-  # Then do closed loops
+  # Do closed loops first
   for requests in closedloops:
     concurrency = int(requests) * int(args.clients)
     for tracer in tracers:
@@ -85,28 +81,200 @@ def make_cmds(args):
         experiment_name = "closedloop-%d-notracing" % (concurrency, )
         outdir = "%s/%s" % (base_outdir, experiment_name)
         tmpdir = "%s/%s" % (base_tmpdir, experiment_name)
-        cmds.append(make_cmd(args, outdir, tmpdir, tracer, requests, "0", False))
+        cmd = make_cmd(args, outdir, tmpdir, tracer, requests, "0", False)
+        data = {
+          "name": experiment_name,
+          "outdir": outdir,
+          "tmpdir": tmpdir,
+          "workload": "closedloop",
+          "tracer": tracer,
+          "requests": concurrency,
+          "samplerate": 0,
+          "cmd": cmd,
+          "exists": os.path.isdir(outdir)
+        }
+        cmds.append(data)
       else:
         for samplerate in samplerates:
           experiment_name = "closedloop-%d-%s-%s" % (concurrency, tracer, samplerate)
           outdir = "%s/%s" % (base_outdir, experiment_name)
           tmpdir = "%s/%s" % (base_tmpdir, experiment_name)
-          cmds.append(make_cmd(args, outdir, tmpdir, tracer, requests, samplerate, False))
+          cmd = make_cmd(args, outdir, tmpdir, tracer, requests, samplerate, False)
+          data = {
+            "name": experiment_name,
+            "outdir": outdir,
+            "tmpdir": tmpdir,
+            "workload": "closedloop",
+            "tracer": tracer,
+            "requests": concurrency,
+            "samplerate": samplerate,
+            "cmd": cmd,
+            "exists": os.path.isdir(outdir)
+          }
+          cmds.append(data)
+
+  # Then do openloops
+  for requests in openloops:
+    rate = int(requests) * int(args.clients)
+    for tracer in tracers:
+      if tracer == "none":
+        experiment_name = "openloop-%d-notracing" % (rate, )
+        outdir = "%s/%s" % (base_outdir, experiment_name)
+        tmpdir = "%s/%s" % (base_tmpdir, experiment_name)
+        cmd = make_cmd(args, outdir, tmpdir, tracer, requests, "0", True)
+        data = {
+          "name": experiment_name,
+          "outdir": outdir,
+          "tmpdir": tmpdir,
+          "workload": "openloop",
+          "tracer": tracer,
+          "requests": rate,
+          "samplerate": 0,
+          "cmd": cmd,
+          "exists": os.path.isdir(outdir)
+        }
+        cmds.append(data)
+      else:
+        for samplerate in samplerates:
+          if tracer in cutoffs and samplerate in cutoffs[tracer]:
+            cutoff = cutoffs[tracer][samplerate]
+            if rate > cutoff:
+              if (tracer, samplerate) not in skipped:
+                skipped[(tracer, samplerate)] = 1
+              else:
+                skipped[(tracer, samplerate)] += 1
+              continue
+            
+          experiment_name = "openloop-%d-%s-%s" % (rate, tracer, samplerate)
+          outdir = "%s/%s" % (base_outdir, experiment_name)
+          tmpdir = "%s/%s" % (base_tmpdir, experiment_name)
+          cmd = make_cmd(args, outdir, tmpdir, tracer, requests, samplerate, True)
+          data = {
+            "name": experiment_name,
+            "outdir": outdir,
+            "tmpdir": tmpdir,
+            "workload": "openloop",
+            "tracer": tracer,
+            "requests": rate,
+            "samplerate": samplerate,
+            "cmd": cmd,
+            "exists": os.path.isdir(outdir)
+          }
+          cmds.append(data)
+  
+  if not args.results:
+    for (tracer, samplerate), count in skipped.items():
+      print("Skipping %d experiments for %s-%s (cutoff at %d r/s)" % (count, tracer, samplerate, cutoffs[tracer][samplerate]))
   
   return cmds
 
 def run_experiments(args):
-  cmds = make_cmds(args)
-  print("Run %d experiments?  Total duration %ds." % (len(cmds), len(cmds) * (10+args.duration)))
-  print("Press <return> to continue or CTRL-C to abort")
-  input()
 
-  for i, cmd in enumerate(cmds):
-    print("Experiment %d/%d" % (i+1, len(cmds)))
-    print(" ".join(cmd))
-    p = subprocess.Popen(cmd)
-    p.wait()
-    time.sleep(5)
+  cmds = make_cmds(args)
+  to_run = []
+  to_skip = []
+  if args.results:
+    to_skip = cmds
+  elif args.fromscratch:
+    to_run = cmds
+  else:
+    to_run = [c for c in cmds if not c["exists"]]
+    to_skip = [c for c in cmds if c["exists"]]
+
+  if len(to_run) > 0:
+    if len(to_skip) > 0:
+      print("Skipping %d experiments with existing results" % len(to_skip))
+    print("Run %d experiments?  Total duration %ds." % (len(to_run), len(to_run) * (10+args.duration)))
+    print("Press <return> to continue or CTRL-C to abort")
+    input()
+
+  if not os.path.isdir(args.out):
+    os.makedirs(args.out)
+  f = open("%s/summary2.csv" % args.out, "w")
+  writer = csv.writer(f)
+
+  headers = ["name", "workload", "tracer", "requests", "samplerate", "total_requests", "throughput", "throughput2", "latency", "max_latency", "min_latency"]
+  writer.writerow(headers)
+
+  ran = 0
+  processed = 0
+  skipped = 0
+  try :
+    # Process existing results first
+    for data in to_skip:
+      if get_results(args, data):
+        row = [data[h] if h in data else "" for h in headers]
+        writer.writerow(row)
+        f.flush()
+        processed += 1
+      else:
+        skipped += 1
+    
+    # Run any experiments
+    for i, data in enumerate(to_run):
+      cmd = data["cmd"]
+      print("Experiment %d/%d" % (i+1, len(to_run)))
+      print(" ".join(cmd))
+      # p = subprocess.Popen(cmd)
+      # p.wait()
+      # time.sleep(5)
+      ran += 1
+      
+      if get_results(args, data):
+        row = [data[h] if h in data else "" for h in headers]
+        writer.writerow(row)
+        f.flush()
+        processed += 1
+      else:
+        skipped += 1
+  finally:
+    f.close()
+  
+  print("Ran %d experiments" % ran)
+  print("Processed %d experiment results (skipped %d missing or invalid)" % (processed, skipped))
+
+
+
+def findline(lines, prefix):
+  ls = [l for l in lines if l.startswith(prefix)]
+  if len(ls) == 0:
+    return None
+  else:
+    line = ls[-1]
+    return line[len(prefix):].strip()
+
+def get_results(args, data):
+  try:
+    client_output = "%s/client.out" % data["outdir"]
+    with open(client_output, "r") as f:
+      lines = f.readlines()
+
+    req_line = findline(lines, "Total requests: ")
+    if req_line is not None:
+      data["total_requests"] = int(req_line)
+
+    tput_line = findline(lines, "overall throughput: ")
+    if tput_line is not None:
+      data["throughput"] = float(tput_line.split(" ")[0])  
+
+    lcy_line = findline(lines, "Average / Max / Min latency of a request is: ")
+    if lcy_line is not None:
+      splits = lcy_line.split(" ")[0].split("/")
+      data["latency"] = float(splits[0])
+      data["max_latency"] = float(splits[1])
+      data["min_latency"] = float(splits[2])
+    
+    tput_lines = [l for l in lines if l.strip().endswith(" total)")]
+    tputs = [int(l.split(" ")[0]) for l in tput_lines]
+    tputs = tputs[-12:-2]
+    if len(tputs) > 0:
+      data["throughput2"] = float(sum(tputs)) / float(len(tputs))
+    
+    return True
+  except Exception as e:
+    if args.verbose:
+      print(e)
+    return False
 
 
 # def process_output(outdir):

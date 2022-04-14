@@ -15,6 +15,7 @@ parser.add_argument("--tmp", metavar="DIR", type=str, default="", help='Output d
 parser.add_argument("--hindsight", metavar="PATH", type=str, default="~/hindsight", help='Path to hindsight directory. Default ~/hindsight')
 parser.add_argument("--ot_collector", metavar="PATH", type=str, default="~/otel46/otelcontribcol_linux_amd64", help='Path to opentelemetry collector binary.  Default ~/otel46/otelcontribcol_linux_amd64')
 parser.add_argument("--server_concurrency", metavar="NUM", type=int, default=8, help='Value to use for server --concurrency parameter.  Default 8')
+parser.add_argument("--server_rate", metavar="NUM", type=int, default=10, help='Network bandwidth limit for hindsight agents. Default 10')
 parser.add_argument("--nocompute", action='store_true', help='Set servers to -nocompute mode.  Default false')
 parser.add_argument("--tracing", metavar="TRACER", type=str, default="none", help='Tracer to use for server --tracing parameter.  Valid options come from the ./server binary -- none hindsight ot-jaeger etc.  Default none')
 parser.add_argument('-c', "--clients", metavar="NUM", type=int, default=1, help='Number of concurrent clients for client --concurrency parameter.  Default 1.')
@@ -188,7 +189,7 @@ class Benchmark:
             cmd_args += ["-port", service["agent_port"]]
             cmd_args += ["-lc", "localhost:5252"]
             cmd_args += ["-r", "localhost:5253"]
-            cmd_args += ["-rate", 10]
+            cmd_args += ["-rate", args.server_rate]
 
             cmd = [str(v) for v in cmd_args]
             print(" ".join(cmd))
