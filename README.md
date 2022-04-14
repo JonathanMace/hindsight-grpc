@@ -62,9 +62,17 @@ sudo make install
 
 #### Opentelemetry
 
+Important: OpenTelemetry Jaeger exporter has a bug that we must patch.  Assuming you have `hindsight-grpc` checked out in `~/hindsight-grpc`
+
 ```
 git clone -b v1.1.0 --recurse-submodules  https://github.com/open-telemetry/opentelemetry-cpp
 cd opentelemetry-cpp
+git apply ~/hindsight-grpc/opentelemetry-1.1.0.patch
+```
+
+Then proceed to build
+
+```
 mkdir build
 cd build
 cmake -DWITH_ABSEIL=ON -DWITH_JAEGER=ON -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=$MY_INSTALL_DIR -DCMAKE_INSTALL_PREFIX=$MY_INSTALL_DIR ..
