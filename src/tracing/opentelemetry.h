@@ -37,17 +37,22 @@ inline void initNoopOpenTelemetry() {
   initGrpcPropagation();
 }
 
-inline void initTracer(std::unique_ptr<trace_sdk::SpanExporter>& exporter) {
-  auto processor = std::unique_ptr<trace_sdk::SpanProcessor>(
-      new trace_sdk::SimpleSpanProcessor(std::move(exporter)));
-
-  /* Batch span processor not working due to jaeger memory issues */
-  // trace_sdk::BatchSpanProcessorOptions options{};
-  // auto processor = std::unique_ptr<trace_sdk::SpanProcessor>(
-  // new trace_sdk::BatchSpanProcessor(std::move(exporter), options));
+inline void initTracer(std::unique_ptr<trace_sdk::SpanExporter>& exporter, bool batch_processor) {
 
   std::vector<std::unique_ptr<trace_sdk::SpanProcessor>> processors;
-  processors.push_back(std::move(processor));
+
+  if (batch_processor) {
+    trace_sdk::BatchSpanProcessorOptions options{};
+    auto processor = std::unique_ptr<trace_sdk::SpanProcessor>(
+        new trace_sdk::BatchSpanProcessor(std::move(exporter), options));
+    processors.push_back(std::move(processor));
+  } else {
+    auto processor = std::unique_ptr<trace_sdk::SpanProcessor>(
+        new trace_sdk::SimpleSpanProcessor(std::move(exporter)));
+    processors.push_back(std::move(processor));
+  }
+
+
   auto context = std::make_shared<trace_sdk::TracerContext>(
       std::move(processors), Resource::Create({}),
       std::unique_ptr<trace_sdk::Sampler>(new trace_sdk::ParentBasedSampler(
@@ -63,17 +68,18 @@ inline void initTracer(std::unique_ptr<trace_sdk::SpanExporter>& exporter) {
 inline void initStdoutOpenTelemetry() {
   auto exporter = std::unique_ptr<trace_sdk::SpanExporter>(
       new opentelemetry::exporter::trace::OStreamSpanExporter);
-  initTracer(exporter);
+  initTracer(exporter, false);
 }
 
 inline void initLocalMemoryOpenTelemetry() {
   auto exporter = std::unique_ptr<trace_sdk::SpanExporter>(
       new opentelemetry::exporter::memory::InMemorySpanExporter);
-  initTracer(exporter);
+  initTracer(exporter, false);
 }
 
 inline void initJaegerOpenTelemetry(std::string exporter_ip,
-                                    int exporter_port) {
+                                    int exporter_port,
+                                    bool batch_exporter) {
   opentelemetry::exporter::jaeger::JaegerExporterOptions opts;
   opts.endpoint = exporter_ip;
   opts.server_port = exporter_port;
@@ -81,7 +87,7 @@ inline void initJaegerOpenTelemetry(std::string exporter_ip,
       opentelemetry::exporter::jaeger::TransportFormat::kThriftUdpCompact;
   auto exporter = std::unique_ptr<trace_sdk::SpanExporter>(
       new opentelemetry::exporter::jaeger::JaegerExporter(opts));
-  initTracer(exporter);
+  initTracer(exporter, batch_exporter);
 }
 
 }  // namespace hindsightgrpc

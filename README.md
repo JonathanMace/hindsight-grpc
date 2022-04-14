@@ -152,6 +152,9 @@ in the topology file and match the serv argument given to the hindsigt agent.
                              This is required for ot-jaeger.
   -p, --otel_port=NUM        Port of the OpenTelemetry collector to send spans.
                              This is required for ot-jaeger.
+  -s, --otel_simple          If this flag is set, use the OpenTelemetry simple
+                             span processor.  Otherwise uses the batch
+                             processor.
   -i, --instance_id=NUM      Instance id of the assigned service. Default 0.
   -t, --topology=FILE        A topology file.  This is required.  See
                              config/example_topology.json for an example.

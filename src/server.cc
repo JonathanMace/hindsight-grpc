@@ -41,6 +41,7 @@ static struct argp_option options[] = {
   {"addresses", 'a', "FILE", 0, "An addresses file.  This is required.  See config/example_addresses.json for an example." },
   {"otel_host", 'h', "HOST", 0, "Address of the OpenTelemetry collector to send spans. This is required for ot-jaeger." },
   {"otel_port", 'p', "NUM", 0, "Port of the OpenTelemetry collector to send spans. This is required for ot-jaeger." },
+  {"otel_simple", 's', 0, 0, "If this flag is set, use the OpenTelemetry simple span processor.  Otherwise uses the batch processor." },
   {"instance_id", 'i', "NUM", 0, "Instance id of the assigned service. Default 0." },
   { 0 }
 };
@@ -54,6 +55,7 @@ struct arguments {
   char* addresses_filename;
   std::string otel_collector_host;
   int otel_collector_port;
+  bool otel_batch_exporter;
   int instance_id;
   int max_outstanding_requests;
   std::map<int, float> triggers;
@@ -101,6 +103,9 @@ static error_t parse_opt (int key, char *arg, struct argp_state *state) {
     case 'p':
       arguments->otel_collector_port = atoi(arg);
       break;
+    case 's':
+      arguments->otel_batch_exporter = false;
+      break;
     case 'i':
       arguments->instance_id = atoi(arg);
       break;
@@ -143,6 +148,7 @@ int main(int argc, char** argv) {
   arguments.addresses_filename = NULL;
   arguments.otel_collector_host = "none";
   arguments.otel_collector_port = -1;
+  arguments.otel_batch_exporter = true;
   arguments.instance_id = 0;
   arguments.max_outstanding_requests = 100;
 
@@ -245,7 +251,7 @@ int main(int argc, char** argv) {
       std::cerr << "Expected a port of otel_collector to be specified" << std::endl;
       return 0;
     }
-    hindsightgrpc::initJaegerOpenTelemetry(arguments.otel_collector_host, arguments.otel_collector_port);
+    hindsightgrpc::initJaegerOpenTelemetry(arguments.otel_collector_host, arguments.otel_collector_port, arguments.otel_batch_exporter);
   } else {
     std::cout << "Unknown tracing type " << arguments.tracing << std::endl;
     return 1;
