@@ -43,6 +43,13 @@ inline void initTracer(std::unique_ptr<trace_sdk::SpanExporter>& exporter, bool 
 
   if (batch_processor) {
     trace_sdk::BatchSpanProcessorOptions options{};
+    // Default options are:
+    // max_queue_size 2048
+    // max_export_batch_size 512
+    // schedule_delay_millis 5000
+    options.max_queue_size = 65536;
+    options.max_export_batch_size = 32768;
+    options.schedule_delay_millis = std::chrono::milliseconds(100);
     auto processor = std::unique_ptr<trace_sdk::SpanProcessor>(
         new trace_sdk::BatchSpanProcessor(std::move(exporter), options));
     processors.push_back(std::move(processor));
