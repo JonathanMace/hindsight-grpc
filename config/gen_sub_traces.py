@@ -123,6 +123,13 @@ if __name__ == '__main__':
     for service in data:
         if service["name"] not in service_set:
             continue
+        if service["name"] == root:
+            gateway_service = {"name": "gateway__",
+                               "apis": [{"exec": 0, "name": api["name"],
+                                         "children": [{"api": api["name"],
+                                                       "probability": 100, "service": root}]}
+                                        for api in service["apis"]]}
+            sub_topo.append(gateway_service)
         sub_topo.append(service)
     with open("alibaba/sub_alibaba_topology.json", "w") as f:
         json.dump({"services": sub_topo}, f, indent=2)

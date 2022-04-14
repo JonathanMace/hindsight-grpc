@@ -21,24 +21,33 @@ server_setup () {
 }
 
 server_hindsight () {
-    send "docker run -it -v /home/zxie/hindsight-grpc/config/alibaba:/config/ \\
-        -d --name $1 --shm-size=2gb -p $2:$2 -p $5:$5 --rm tracer bash -c \\
-        \\"cd build; ./server -x $3 -c 128 -a /config/sub_alibaba_addresses.json \\
-        -t /config/sub_alibaba_topology.json -i $4 $1 \\
-        & sleep 10; cd /root/hindsight/agent/; \\
-        go run cmd/agent2/main.go -serv $1 -port $5 -lc pinky09:5252 -r pinky09:5253\\""
+    send "docker run -it -v ${HOME}/hindsight-grpc/config/alibaba:/config/ \\
+        -d --name $1 -p $2:$2 -p $3:$3 --shm-size=2gb --rm tracer bash -c \\
+        \\"cd build; ./server -a /config/sub_alibaba_addresses.json \\
+            -t /config/sub_alibaba_topology.json \\
+            -x $4 -c $5 --trigger=6:$6 -i $7 $1 \\
+            & sleep 5; cd /root/hindsight/agent/; \\
+        go run cmd/agent2/main.go -lc pinky09:5252 -r pinky09:5253 \\
+            -serv $1 -port $3 -host $8 \\""
 }
 
 server_run () {
     tmux select-pane -t $1
+    if [ $2 = "gateway__" ]
+    then
+        trigger=$6
+    else
+        trigger=0
+    fi
     if [ $4 = "hindsight" ] || [ $4 = "ot-hindsight" ]
     then
-        server_hindsight $2 $3 $4 $5 $6
+        server_hindsight $2 $3 $9 $4 $5 $trigger $7 $10
     else
-        send "docker run -it -v /home/zxie/hindsight-grpc/config/alibaba:/config/ \\
+        send "docker run -it -v ${HOME}/hindsight-grpc/config/alibaba:/config/ \\
             -d --name $2 -p $3:$3 --rm tracer bash -c \\
-            \\"cd build; ./server -x $4 -c 128 -a /config/sub_alibaba_addresses.json \\
-            -t /config/sub_alibaba_topology.json -h pinky09 -i $5 -p $7 $2\\""
+            \\"cd build; ./server -a /config/sub_alibaba_addresses.json \\
+            -t /config/sub_alibaba_topology.json -h pinky09 \\
+            -x $4 -c $5 --trigger=6:$trigger -i $7 -p $8 $2 \\""
     fi
 }
 
@@ -52,6 +61,20 @@ __deploy__
 
 kill_servers () {
 __kill__
+}
+
+otel_collector () {
+	cd ~/opentelemetry-collector-contrib/bin
+    ./otelcontribcol_linux_amd64 --config ~/hindsight-grpc/config/alibaba/sub_alibaba_otel_config.yaml 2>&1 | tee temp.log
+}
+
+hs_collector () {
+    cd ~/hindsight-grpc/build/
+    docker run -it --name collector -p 5253:5253 -v ${PWD}/hindsight_traces:/root/hindsight/hindsight_traces --rm collector
+}
+
+hs_coordinator () {
+    docker run -it --name coordinator -p 5252:5252 --rm coordinator
 }
 """
 
@@ -67,7 +90,7 @@ processors:
     policies: [
         # current implementation is OR combination
         # the trace will get sampled if any policy is triggered
-        { name: always_sample, type: always_sample },
+        # { name: always_sample, type: always_sample },
         # { name: latency, type: latency, latency: { threshold_ms: 100 } },
         # {
         #   name: probabilistic,
@@ -79,6 +102,12 @@ processors:
         #   type: status_code,
         #   status_code: { status_codes: [ERROR] },
         # },
+        # sample triggered traces
+        {
+          name: numeric_attribute,
+          type: numeric_attribute,
+          numeric_attribute: {key: "Trigger", min_value: 0, max_value: 10}
+        },        
         # {
         #   # this one is not well defined
         #   name: rate_limiting,
@@ -130,6 +159,8 @@ def mapping_services(service_pair, root):
             # extra resources for root service
             needed_cores *= ROOT_FACTOR
         # needed_cores = round(estimation / service_all * cores_all * FACTOR)
+        if service == "gateway__":
+            continue
         assert sum(quota) >= needed_cores and "resource shortage"
 
         # no more than 5 instance per service
@@ -137,6 +168,9 @@ def mapping_services(service_pair, root):
             if min(quota[-dup:]) >= int(needed_cores/dup):
                 for i, s in enumerate(servers[-dup:]):
                     server_plan[s][service] = int(needed_cores / dup)
+                    if service == root:
+                        # place the gateway service with the root service on the same machine
+                        server_plan[s]["gateway__"] = 0
                     SERVERS[s] -= server_plan[s][service]
                 break
         else:
@@ -174,8 +208,8 @@ def write_configs(server_plan):
                 sub_addr.append({"name": service, "deploy_addr": "0.0.0.0", "instances": [
                                 {"hostname": server, "port": str(port), "agent_port": str(agent_port)}]})
                 service_entry[service] = len(service_entry)
-            deploy_servers += "\tserver_run {} {} {} {} {} {} {}\n".format(
-                pointer, service, port, "$1", instance_id, agent_port, otel_port)
+            deploy_servers += "\tserver_run {} {} {} {} {} {} {} {} {} {}\n".format(
+                pointer, service, port, "$1", "$2", "$3", instance_id, otel_port, agent_port, server)
             jaegers += jaeger.format(otel_port, otel_port)
             receivers.append("jaeger/"+str(otel_port))
             port += 1
