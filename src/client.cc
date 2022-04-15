@@ -324,6 +324,7 @@ class HindsightGRPCClient {
         // Closed loop keeps submitting requests when previous one completes
         if (!openloop) {
           if (max_requests == 0 || sent_count < max_requests) {
+            sent_count++;
             ExecNext();
           } else if (received_count < max_requests) {
             continue;

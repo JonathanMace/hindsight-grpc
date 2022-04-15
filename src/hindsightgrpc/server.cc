@@ -521,9 +521,10 @@ void Request::Proceed(bool ok) {
         if (rand() >= trigger_threshold) continue;
 
         OPENTELEMETRY(
+          // todo: int seems not recognized by the SetAttribute method
           std::string trigger_name = "TriggerQueue" + std::to_string(queue_id);
           span->SetAttribute(trigger_name, queue_id);
-          span->SetAttribute("Trigger", queue_id);
+          span->SetAttribute("Trigger", std::to_string(queue_id));
         )
 
         HINDSIGHT(
