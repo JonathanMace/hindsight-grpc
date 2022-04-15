@@ -67,7 +67,7 @@ bool opentelemetry_enabled = false;
 //   so this macro is actually always-on
 #define REQUESTDEBUG(x) {x}
 
-
+std::atomic<uint64_t> trigger_count{0};
 namespace hindsightgrpc {
 
 // Used by command-line to set hindsight tracing on or off
@@ -598,11 +598,14 @@ void Request::Proceed(bool ok) {
         uint64_t trigger_threshold = p.second;
         if (rand() >= trigger_threshold) continue;
 
+        trigger_count++;
+
         OPENTELEMETRY(
           // todo: int seems not recognized by the SetAttribute method
           std::string trigger_name = "TriggerQueue" + std::to_string(queue_id);
           span->SetAttribute(trigger_name, queue_id);
-          span->SetAttribute("Trigger", std::to_string(queue_id));
+          // span->SetAttribute("Trigger", std::to_string(queue_id));
+          span->SetAttribute("Trigger", std::to_string(trigger_count));
         )
 
         HINDSIGHT(

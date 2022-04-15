@@ -63,6 +63,10 @@ kill_servers () {
 __kill__
 }
 
+grpc_client () {
+    docker run --name client -it  -v ${HOME}/hindsight-grpc/config/alibaba:/config/ --rm tracer bash
+}
+
 otel_collector () {
 	cd ~/opentelemetry-collector-contrib/bin
     ./otelcontribcol_linux_amd64 --config ~/hindsight-grpc/config/alibaba/sub_alibaba_otel_config.yaml 2>&1 | tee temp.log
@@ -76,6 +80,34 @@ hs_collector () {
 hs_coordinator () {
     docker run -it --name coordinator -p 5252:5252 --rm coordinator
 }
+
+docker_build() {
+    if [ $3 = "no" ]
+    then
+        cache=--no-cache
+    else
+        cache=
+    fi
+    DOCKER_BUILDKIT=1 docker build --ssh default -f ~/hindsight-grpc/docker/$1 -t $2 $cache ~/
+    docker save -o ~/docker_images/$2_image.tar $2
+}
+
+docker_tracer() {
+    docker_build DockerfileTracer tracer $1
+}
+
+docker_hs_collector() {
+    docker_build DockerfileHindsightCollector hs_collector $1
+}
+
+docker_hs_coordinator() {
+    docker_build DockerfileHindsightCoordinator coordinator $1
+}
+
+docker_otel_collector() {
+    docker_build DockerfileOtelCollector otel_collector $1
+}
+
 """
 
 # directly change the policy in the generated config file
@@ -106,8 +138,8 @@ processors:
         {
           name: numeric_attribute,
           type: numeric_attribute,
-          numeric_attribute: {key: "Trigger", min_value: 0, max_value: 10}
-        },        
+          numeric_attribute: {key: "Trigger", min_value: 0}
+        },
         # {
         #   # this one is not well defined
         #   name: rate_limiting,
