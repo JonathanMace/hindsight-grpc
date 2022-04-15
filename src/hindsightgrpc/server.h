@@ -125,7 +125,7 @@ class ServerHandler {
  public:
   ServerHandler(ServerImpl* server, int handlerid, ServerCompletionQueue* cq, std::string local_address, ServiceConfig config) :
     server_(server), handlerid_(handlerid), cq_(cq), request_id_seed(0),
-    clients(), local_address(local_address), config(config), outstanding_requests(0) {
+    clients(), local_address(local_address), config(config), outstanding_requests(0), admitting_requests(0), draining(false) {
       tracer_ = opentelemetry::trace::Provider::GetTracerProvider()->GetTracer("hindsight");
       propagator_ = opentelemetry::context::propagation::GlobalTextMapPropagator::GetGlobalPropagator();
     }
@@ -154,6 +154,8 @@ class ServerHandler {
 
   // Admission control
   int outstanding_requests;
+  int admitting_requests;
+  bool draining;
 };
 
 class Request;

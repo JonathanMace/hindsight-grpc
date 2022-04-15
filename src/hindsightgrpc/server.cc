@@ -166,18 +166,53 @@ ChildClient* ServerImpl::GetClient(std::string address) {
 
 void ServerHandler::Run() {
   // Spawn a new CallData instance to serve new clients.
-  new Request(this, 0);
+  PrepareNextRequest();
   void* tag;  // uniquely identifies a request.
   bool ok;
+
+  gpr_timespec deadline;
+  deadline.clock_type = GPR_TIMESPAN;
+  deadline.tv_sec = 0;
+  deadline.tv_nsec = 0;
+  grpc::CompletionQueue::NextStatus status;
+
+  int drain_threshold = server_->max_outstanding_requests / 2;
+
   while (server_->alive) {
     // Block waiting to read the next event from the completion queue. The
     // event is uniquely identified by its tag, which in this case is the
     // memory address of a CallData instance.
     // The return value of Next should always be checked. This return value
     // tells us whether there is any kind of event or cq_ is shutting down.
-    GPR_ASSERT(cq_->Next(&tag, &ok));
-    reinterpret_cast<Callback*>(tag)->Proceed(ok);
-    // static_cast<Callback*>(tag)->Proceed();
+    // GPR_ASSERT(cq_->Next(&tag, &ok));
+    // // reinterpret_cast<Callback*>(tag)->Proceed(ok);
+    // static_cast<Callback*>(tag)->Proceed(ok);
+
+    if (draining) {
+      if (admitting_requests == 0) {
+        status = cq_->AsyncNext(&tag, &ok, deadline);
+        if (status == grpc::CompletionQueue::NextStatus::GOT_EVENT) {
+          static_cast<Callback*>(tag)->Proceed(ok);
+
+        } else if (status == grpc::CompletionQueue::NextStatus::TIMEOUT) {
+          draining = false;
+          PrepareNextRequest();
+
+        } else {
+          break;
+        }
+      } else {
+        GPR_ASSERT(cq_->Next(&tag, &ok));
+        static_cast<Callback*>(tag)->Proceed(ok);
+      }
+    } else {
+      GPR_ASSERT(cq_->Next(&tag, &ok));
+      static_cast<Callback*>(tag)->Proceed(ok);
+
+      if (outstanding_requests >= drain_threshold) {
+        draining = true;
+      }
+    }
   }
   cq_->Shutdown();
 }
@@ -193,9 +228,10 @@ parent_span_id + 4 : "HindsightGRPC/Exec/Complete"
 
 void ServerHandler::PrepareNextRequest() {
   // The completion queue stuff happens within the request class
-  if (outstanding_requests < server_->max_outstanding_requests) {
+  if (!draining && admitting_requests == 0 && outstanding_requests < server_->max_outstanding_requests) {
     new Request(this, request_id_seed++);
     outstanding_requests++;
+    admitting_requests++;
   }
 }
 
@@ -271,6 +307,9 @@ void Request::Proceed(bool ok) {
       exec_scope = std::make_shared<Scope>(request_span);
     )
 
+    handler_->admitting_requests--;
+    handler_->PrepareNextRequest();
+
     uint64_t span_id;
     HINDSIGHT(
       if (request_.has_hindsight()) {
@@ -316,8 +355,6 @@ void Request::Proceed(bool ok) {
       hs_->LogSpanParent(span_id, hs_->parent_span_id + 1);
       hs_->LogSpanKind(span_id, 0);
     )
-
-    handler_->PrepareNextRequest();
 
     API& api_info = handler_->server_->config.get_api(api);
 
@@ -536,7 +573,6 @@ void Request::Proceed(bool ok) {
     )
 
     handler_->outstanding_requests--;
-    handler_->PrepareNextRequest();
 
     // Once in the FINISH state, deallocate ourselves (CallData).
     delete this;
