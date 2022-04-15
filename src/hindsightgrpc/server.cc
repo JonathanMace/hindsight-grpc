@@ -90,7 +90,13 @@ ServerImpl::ServerImpl(ServiceConfig config,
       addresses(addresses),
       nocompute_(nocompute),
       instance_id(instance_id),
-      max_outstanding_requests(max_outstanding_requests) {
+      max_outstanding_requests(max_outstanding_requests),
+      awaiting(0),
+      processing(0),
+      awaitingchildren(0),
+      finishing(0),
+      completed(0)
+       {
   for (auto &p : triggers) {
     // trigger probabilities are typically small (e.g. 0.1, 0.01) so
     // we don't use, e.g. rand() % p to decide to trigger. instead we
@@ -111,7 +117,7 @@ ServerImpl::~ServerImpl() {
   Shutdown();
 }
 
-void ServerImpl::Run(int nhandlers) {
+void ServerImpl::Run(int nhandlers, bool debug) {
   AddressInfo info = addresses[config.Name()];
   std::string server_address(info.deploy_addr + ":" + info.ports[instance_id]);
 
@@ -138,6 +144,10 @@ void ServerImpl::Run(int nhandlers) {
     handlers.push_back(handler);
     threads.push_back(std::thread(&ServerHandler::Run, handler));
   }
+
+  if (debug) {
+    threads.push_back(std::thread(&ServerImpl::PrintThread, this));
+  }
 }
 
 void ServerImpl::Shutdown() {
@@ -150,6 +160,71 @@ void ServerImpl::Shutdown() {
 void ServerImpl::Join() {
   for (int i = 0; i < threads.size(); i++) {
     threads[i].join();
+  }
+}
+
+uint64_t now() {
+  return std::chrono::duration_cast<std::chrono::microseconds>(
+    std::chrono::high_resolution_clock::now().time_since_epoch()).count();
+}
+
+void ServerImpl::PrintThread() {
+  std::cout << "PrintThread running\n";
+  // Ignore first second of requests
+  uint64_t lead_in = 1000000;
+  usleep(lead_in);
+
+
+  uint64_t print_every = 100000;
+
+  uint64_t last_awaiting;
+  uint64_t last_processing;
+  uint64_t last_awaitingchildren;
+  uint64_t last_finishing;
+  uint64_t last_completed;
+
+  uint64_t cur_awaiting;
+  uint64_t cur_processing;
+  uint64_t cur_awaitingchildren;
+  uint64_t cur_finishing;
+  uint64_t cur_completed;
+  
+  last_awaiting = awaiting;
+  last_processing = processing;
+  last_awaitingchildren = awaitingchildren;
+  last_finishing = finishing;
+  last_completed = completed;
+
+  // print per second
+  uint64_t last_print = now();
+  uint64_t next_print = last_print + print_every;
+  while (alive) {
+    uint64_t t;
+    while ((t = now()) < next_print && alive) {
+      usleep(10000);
+    }
+
+    cur_awaiting = awaiting;
+    cur_processing = processing;
+    cur_awaitingchildren = awaitingchildren;
+    cur_finishing = finishing;
+    cur_completed = completed;
+
+    printf("-- Admitting  %d (%d)\n", cur_awaiting - cur_processing, cur_awaiting - last_awaiting);
+    printf("   Processing %d (%d)\n", cur_processing - cur_awaitingchildren, cur_processing - last_processing);
+    printf("   Children   %d (%d)\n", cur_awaitingchildren - cur_finishing, cur_awaitingchildren - last_awaitingchildren);
+    printf("   Finishing  %d (%d)\n", cur_finishing - cur_completed, cur_finishing - last_finishing);
+    printf("   Completed  %d\n", cur_completed - last_completed);
+
+
+    last_awaiting = cur_awaiting;
+    last_processing = cur_processing;
+    last_awaitingchildren = cur_awaitingchildren;
+    last_finishing = cur_finishing;
+    last_completed = cur_completed;
+    
+    next_print = next_print + print_every;
+    last_print = t;
   }
 }
 
@@ -261,6 +336,7 @@ void Request::Proceed(bool ok) {
     status_ = PROCESS;
     service_->RequestExec(&ctx_, &request_, &responder_, handler_->cq_,
       handler_->cq_, this);
+    handler_->server_->awaiting++;
 
   } else if (status_ == PROCESS) {
     if (!ok) {
@@ -269,6 +345,7 @@ void Request::Proceed(bool ok) {
       delete this;
       return;
     }
+    handler_->server_->processing++;
 
     start_time = nanos();
 
@@ -425,6 +502,7 @@ void Request::Proceed(bool ok) {
       }
     }
 
+    handler_->server_->awaitingchildren++;
     if (child_calls.size() > 0) {
       InvokeChildren(child_calls, span_id);
 
@@ -574,6 +652,7 @@ void Request::Proceed(bool ok) {
     )
 
     handler_->outstanding_requests--;
+    handler_->server_->completed++;
 
     // Once in the FINISH state, deallocate ourselves (CallData).
     delete this;
@@ -691,6 +770,7 @@ void Request::Complete() {
     reply_.mutable_hindsight()->add_breadcrumb(handler_->local_address);
   )
 
+  handler_->server_->finishing++;
   status_ = FINISH;
   responder_.Finish(reply_, Status::OK, this);
 

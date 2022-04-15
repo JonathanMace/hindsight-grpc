@@ -75,7 +75,8 @@ class ServerImpl final {
   ~ServerImpl();
 
   /* Runs the specified number of handler threads */
-  void Run(int nthreads);
+  void Run(int nthreads, bool debug);
+  void PrintThread();
 
   /* Initiates shutdown of the RPC server and awaits handlers */
   void Shutdown();
@@ -102,6 +103,12 @@ class ServerImpl final {
 
   // Admission control -- max requests per handler
   const int max_outstanding_requests;
+
+  std::atomic_uint64_t awaiting;
+  std::atomic_uint64_t processing;
+  std::atomic_uint64_t awaitingchildren;
+  std::atomic_uint64_t finishing;
+  std::atomic_uint64_t completed;
 
  private:
   // Clients to other RPC servers
