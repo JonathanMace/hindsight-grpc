@@ -38,7 +38,7 @@ static struct argp_option options[] = {
   {"trigger",  'f', "ID:P",  0,  "Install a trigger for queue ID with probability P.  " },
   {"nocompute",  'n', 0,  0,  "Disables RPC computation, overriding the `exec` value from the topology file.  This makes all RPCs do no computation and return immediately." },
   {"debug",  'd', 0,  0,  "Turn on debug printing" },
-  {"max_requests",  'm', "NUM",  0,  "Maximum number of concurrently-executing requests per handler.  Default 1000" },
+  {"max_requests",  'm', "NUM",  0,  "Maximum number of concurrently-executing requests per handler.  Default 100" },
   {"topology", 't', "FILE", 0, "A topology file.  This is required.  See config/example_topology.json for an example." },
   {"addresses", 'a', "FILE", 0, "An addresses file.  This is required.  See config/example_addresses.json for an example." },
   {"otel_host", 'h', "HOST", 0, "Address of the OpenTelemetry collector to send spans. This is required for ot-jaeger." },
@@ -157,7 +157,7 @@ int main(int argc, char** argv) {
   arguments.otel_batch_exporter = true;
   arguments.debug = false;
   arguments.instance_id = 0;
-  arguments.max_requests = 1000;
+  arguments.max_requests = 100;
 
   /* Parse the arguments */
   argp_parse (&argp, argc, argv, 0, 0, &arguments);
