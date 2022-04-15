@@ -38,6 +38,7 @@ static struct argp_option options[] = {
   {"trigger",  'f', "ID:P",  0,  "Install a trigger for queue ID with probability P.  " },
   {"nocompute",  'n', 0,  0,  "Disables RPC computation, overriding the `exec` value from the topology file.  This makes all RPCs do no computation and return immediately." },
   {"debug",  'd', 0,  0,  "Turn on debug printing" },
+  {"max_requests",  'm', "NUM",  0,  "Maximum number of concurrently-executing requests per handler.  Default 1000" },
   {"topology", 't', "FILE", 0, "A topology file.  This is required.  See config/example_topology.json for an example." },
   {"addresses", 'a', "FILE", 0, "An addresses file.  This is required.  See config/example_addresses.json for an example." },
   {"otel_host", 'h', "HOST", 0, "Address of the OpenTelemetry collector to send spans. This is required for ot-jaeger." },
@@ -58,7 +59,7 @@ struct arguments {
   int otel_collector_port;
   bool otel_batch_exporter;
   int instance_id;
-  int max_outstanding_requests;
+  int max_requests;
   std::map<int, float> triggers;
   bool debug;
 };
@@ -104,6 +105,9 @@ static error_t parse_opt (int key, char *arg, struct argp_state *state) {
       break;
     case 'p':
       arguments->otel_collector_port = atoi(arg);
+      break;
+    case 'm':
+      arguments->max_requests = atoi(arg);
       break;
     case 's':
       arguments->otel_batch_exporter = false;
@@ -153,7 +157,7 @@ int main(int argc, char** argv) {
   arguments.otel_batch_exporter = true;
   arguments.debug = false;
   arguments.instance_id = 0;
-  arguments.max_outstanding_requests = 10000;
+  arguments.max_requests = 1000;
 
   /* Parse the arguments */
   argp_parse (&argp, argc, argv, 0, 0, &arguments);
@@ -268,7 +272,7 @@ int main(int argc, char** argv) {
   // Start the server
   hindsightgrpc::ServerImpl server(service_config, addresses,
                                    arguments.nocompute, arguments.triggers,
-                                   arguments.instance_id, arguments.max_outstanding_requests);
+                                   arguments.instance_id, arguments.max_requests);
   server.Run(arguments.server_threads, arguments.debug);
   server.Join();
 
