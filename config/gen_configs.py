@@ -27,7 +27,7 @@ server_hindsight () {
             -t /config/sub_alibaba_topology.json \\
             -x $4 -c $5 --trigger=6:$6 -i $7 $1 \\
             & sleep 5; cd /root/hindsight/agent/; \\
-        go run cmd/agent2/main.go -lc pinky09:5252 -r pinky09:5253 \\
+        go run cmd/agent2/main.go -lc pinky20:5252 -r pinky20:5253 \\
             -serv $1 -port $3 -host $8 \\""
 }
 
@@ -46,7 +46,7 @@ server_run () {
         send "docker run -it -v ${HOME}/hindsight-grpc/config/alibaba:/config/ \\
             -d --name $2 -p $3:$3 --rm tracer bash -c \\
             \\"cd build; ./server -a /config/sub_alibaba_addresses.json \\
-            -t /config/sub_alibaba_topology.json -h pinky09 \\
+            -t /config/sub_alibaba_topology.json -h pinky20 \\
             -x $4 -c $5 --trigger=6:$trigger -i $7 -p $8 $2 \\""
     fi
 }
@@ -117,8 +117,8 @@ __jaegers__
 
 processors:
   tail_sampling:
-    decision_wait: 10s
-    num_traces: 10000000
+    decision_wait: 30s
+    num_traces: 500000
     policies: [
         # current implementation is OR combination
         # the trace will get sampled if any policy is triggered
