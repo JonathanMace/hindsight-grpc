@@ -70,8 +70,12 @@ RUN ./bootstrap.sh &&\
     make -j &&\
     make install
 
+RUN mkdir -p -m 0700 /root/.ssh && ssh-keyscan gitlab.mpi-sws.org >> ~/.ssh/known_hosts
+RUN --mount=type=ssh git clone git-rts@gitlab.mpi-sws.org:cld/tracing/hindsight-grpc.git /root/hindsight-grpc
+
 RUN git clone -b v1.1.0 --recurse-submodules https://github.com/open-telemetry/opentelemetry-cpp /root/opentelemetry
 WORKDIR /root/opentelemetry
+RUN git apply /root/hindsight-grpc/opentelemetry-1.1.0.patch
 RUN mkdir build &&\
     cd build &&\
     cmake -DWITH_ABSEIL=ON \
@@ -83,7 +87,6 @@ RUN mkdir build &&\
     make -j &&\ 
     make install
 
-RUN mkdir -p -m 0700 /root/.ssh && ssh-keyscan gitlab.mpi-sws.org >> ~/.ssh/known_hosts
 RUN --mount=type=ssh git clone git-rts@gitlab.mpi-sws.org:cld/tracing/hindsight.git /root/hindsight
 # COPY hindsight/ /root/hindsight
 WORKDIR /root/hindsight
@@ -94,15 +97,12 @@ RUN cd agent &&\
     go build cmd/agent2/main.go &&\
     mv main /hindsight_agent
 
-RUN --mount=type=ssh git clone git-rts@gitlab.mpi-sws.org:cld/tracing/hindsight-grpc.git /root/hindsight-grpc
 # COPY hindsight-grpc/ /root/hindsight-grpc
 WORKDIR /root/hindsight-grpc
-RUN mkdir build &&\
+RUN rm -rf build && mkdir build &&\
     cd build &&\
     cmake \
     -DCMAKE_PREFIX_PATH=$MY_INSTALL_DIR \
     -DCMAKE_BUILD_TYPE=Release \
     .. &&\
     make -j
-
-# Todo: run a server instrumented by a tracer alongwith a hindsight agent
