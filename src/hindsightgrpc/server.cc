@@ -67,7 +67,7 @@ bool opentelemetry_enabled = false;
 //   so this macro is actually always-on
 #define REQUESTDEBUG(x) {x}
 
-std::atomic<uint64_t> trigger_count{0};
+std::atomic<int64_t> TRIGGER{1};
 namespace hindsightgrpc {
 
 // Used by command-line to set hindsight tracing on or off
@@ -450,7 +450,7 @@ void Request::Proceed(bool ok) {
     )
 
     // Computation can be disabled via the nocompute command line argument
-    uint64_t exec_duration = 0;
+    int64_t exec_duration = 0;
     if (!handler_->server_->nocompute_) {
       MatrixConfig config = handler_->server_->config.get_matrix_config(api);
 
@@ -594,17 +594,18 @@ void Request::Proceed(bool ok) {
     if (request_.mutable_hindsight()->triggerflag()) {
       // fire the trigger only when 
       for (auto &p : handler_->server_->triggers) {
-        int queue_id = p.first;
+        int64_t queue_id = p.first;
         uint64_t trigger_threshold = p.second;
         if (rand() >= trigger_threshold) continue;
 
-        trigger_count++;
+        auto trigger_count = TRIGGER++;
 
         OPENTELEMETRY(
           // todo: int seems not recognized by the SetAttribute method
           std::string trigger_name = "TriggerQueue" + std::to_string(queue_id);
           span->SetAttribute(trigger_name, queue_id);
-          // span->SetAttribute("Trigger", std::to_string(queue_id));
+          // int valus is weirdly not recognized by the tail processors
+          // span->SetAttribute("Trigger", queue_id);
           span->SetAttribute("Trigger", std::to_string(trigger_count));
         )
 
@@ -641,6 +642,8 @@ void Request::Proceed(bool ok) {
     }
 
     OPENTELEMETRY(
+      // for mapping child calls
+      span->SetAttribute("LocalAddress", handler_->local_address);
       span->AddEvent("Request complete");
     )
     HINDSIGHT(
