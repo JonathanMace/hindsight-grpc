@@ -1,13 +1,14 @@
 import math
 import json
 
-FACTOR = 0.6
-ROOT_FACTOR = 2
+FACTOR = 0.4
+ROOT_FACTOR = 5
 
 # todo: separate the server list into a config file
-SERVERS = {'brain18': 48, 'brain19': 48, 'brain20': 48, 'pinky10': 16, 'pinky11': 16, 'pinky12': 16, 'pinky13': 16,
-           'pinky14': 16, 'pinky15': 16, 'pinky16': 16, 'pinky17': 16, 'pinky18': 16, 'pinky19': 16}
-
+SERVERS = {'brain15': 48, 'brain16': 48, 'brain17': 48, 'brain18': 48, 'brain19': 48,
+           'brain20': 48, 'brain21': 48, 'brain22': 48, 'brain24': 48, 'brain25': 48,
+           'pinky11': 16, 'pinky12': 16}
+# pinky09 is for client and pinky10 (139.19.171.33) is for collectors
 
 TMUX = """
 send() {
@@ -27,7 +28,7 @@ server_hindsight () {
             -t /config/sub_alibaba_topology.json \\
             -x $4 -c $5 --trigger=6:$6 -i $7 $1 \\
             & sleep 5; cd /root/hindsight/agent/; \\
-        go run cmd/agent2/main.go -lc pinky20:5252 -r pinky20:5253 \\
+        go run cmd/agent2/main.go -lc pinky10:5252 -r pinky10:5253 \\
             -serv $1 -port $3 -host $8 \\""
 }
 
@@ -48,16 +49,16 @@ server_run () {
             send "docker run -it -v ${HOME}/hindsight-grpc/config/alibaba:/config/ \\
                 -d --name $2 -p $3:$3 --rm tracer bash -c \\
                 \\"cd build; ./server -a /config/sub_alibaba_addresses.json \\
-                -t /config/sub_alibaba_topology.json -h pinky20 \\
+                -t /config/sub_alibaba_topology.json -h pinky10 \\
                 -x $4 -c $5 --trigger=6:$trigger -i $7 -p $8 $2 \\""
         else
             send "docker run -it -v ${HOME}/hindsight-grpc/config/alibaba:/config/ \\
                 -d --name $2 -p $3:$3 --rm --cap-add=NET_ADMIN tracer bash -c \\
                 \\"tc qdisc add dev eth0 root handle 1: cbq avpkt 1000 bandwidth 1000mbit; \\
                 tc class add dev eth0 parent 1: classid 1:1 cbq rate 80mbit allot 1500 prio 5 bounded isolated; \\
-                tc filter add dev eth0 parent 1: protocol ip prio 16 u32 match ip dst 139.19.171.64 flowid 1:1; \\
+                tc filter add dev eth0 parent 1: protocol ip prio 16 u32 match ip dst 139.19.171.33 flowid 1:1; \\
                 cd build; ./server -a /config/sub_alibaba_addresses.json \\
-                -t /config/sub_alibaba_topology.json -h pinky20 \\
+                -t /config/sub_alibaba_topology.json -h pinky10 \\
                 -x $4 -c $5 --trigger=6:$trigger -i $7 -p $8 $2 \\""
         fi
     fi
@@ -86,11 +87,11 @@ otel_collector () {
 
 hs_collector () {
     cd ~/hindsight-grpc/build/
-    docker run -it --name collector -p 5253:5253 -v ${PWD}/hindsight_traces:/root/hindsight/hindsight_traces --rm collector
+    docker run -it --name hs_collector -p 5253:5253 -v ${PWD}/hindsight_traces:/root/hindsight/hindsight_traces --rm hs_collector
 }
 
 hs_coordinator () {
-    docker run -it --name coordinator -p 5252:5252 --rm coordinator
+    docker run -it --name hs_coordinator -p 5252:5252 --rm hs_coordinator
 }
 
 docker_build() {
@@ -113,7 +114,7 @@ docker_hs_collector() {
 }
 
 docker_hs_coordinator() {
-    docker_build DockerfileHindsightCoordinator coordinator $1
+    docker_build DockerfileHindsightCoordinator hs_coordinator $1
 }
 
 docker_otel_collector() {
@@ -128,16 +129,15 @@ setup_others () {
     send "cd build"
 
     tmux select-pane -t 1
-    send "ssh pinky20"
+    send "ssh pinky10"
 
-    # pinky20 has some problem with docker
     tmux select-pane -t 2
-    send "ssh pinky09"
+    send "ssh pinky10"
     send "docker load -i ~/docker_images/hs_collector_image.tar"
 
     tmux select-pane -t 3
-    send "ssh pinky09"
-    send "docker load -i ~/docker_images/hs_coordinator_image.tar"
+    send "ssh pinky10"
+    send "docker load -i ~/docker_images/coordinator_image.tar"
 }
 
 setup_all () {
@@ -174,9 +174,9 @@ run_ot_tail () {
 
     tmux select-pane -t 0
 
-    for i in {50..500..50}
+    for j in {1..5}
     do
-        for j in {1..5}
+        for i in {50..500..50}
         do
             send "run_ot_tail_client $i"
             echo "run_ot_tail_client $i" >> ~/hindsight-grpc/config/alibaba/benchmark.log
@@ -272,8 +272,8 @@ def mapping_services(service_pair, root):
             continue
         assert sum(quota) >= needed_cores and "resource shortage"
 
-        # no more than 5 instance per service
-        for dup in range(1, 6):
+        # no more than 8 instance per service
+        for dup in range(1, 8):
             if min(quota[-dup:]) >= int(needed_cores/dup):
                 for i, s in enumerate(servers[-dup:]):
                     server_plan[s][service] = int(needed_cores / dup)
