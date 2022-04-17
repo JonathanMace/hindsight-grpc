@@ -43,11 +43,23 @@ server_run () {
     then
         server_hindsight $2 $3 $9 $4 $5 $trigger $7 $10
     else
-        send "docker run -it -v ${HOME}/hindsight-grpc/config/alibaba:/config/ \\
-            -d --name $2 -p $3:$3 --rm tracer bash -c \\
-            \\"cd build; ./server -a /config/sub_alibaba_addresses.json \\
-            -t /config/sub_alibaba_topology.json -h pinky20 \\
-            -x $4 -c $5 --trigger=6:$trigger -i $7 -p $8 $2 \\""
+        if [ -z $11 ]
+        then
+            send "docker run -it -v ${HOME}/hindsight-grpc/config/alibaba:/config/ \\
+                -d --name $2 -p $3:$3 --rm tracer bash -c \\
+                \\"cd build; ./server -a /config/sub_alibaba_addresses.json \\
+                -t /config/sub_alibaba_topology.json -h pinky20 \\
+                -x $4 -c $5 --trigger=6:$trigger -i $7 -p $8 $2 \\""
+        else
+            send "docker run -it -v ${HOME}/hindsight-grpc/config/alibaba:/config/ \\
+                -d --name $2 -p $3:$3 --rm --cap-add=NET_ADMIN tracer bash -c \\
+                \\"tc qdisc add dev eth0 root handle 1: cbq avpkt 1000 bandwidth 1000mbit; \\
+                tc class add dev eth0 parent 1: classid 1:1 cbq rate 80mbit allot 1500 prio 5 bounded isolated; \\
+                tc filter add dev eth0 parent 1: protocol ip prio 16 u32 match ip dst 139.19.171.64 flowid 1:1; \\
+                cd build; ./server -a /config/sub_alibaba_addresses.json \\
+                -t /config/sub_alibaba_topology.json -h pinky20 \\
+                -x $4 -c $5 --trigger=6:$trigger -i $7 -p $8 $2 \\""
+        fi
     fi
 }
 
@@ -106,6 +118,71 @@ docker_hs_coordinator() {
 
 docker_otel_collector() {
     docker_build DockerfileOtelCollector otel_collector $1
+}
+
+setup_others () {
+    tmux select-pane -t 0
+    send "ssh pinky09"
+    send "docker load -i ~/docker_images/tracer_image.tar"
+    send "grpc_client"
+    send "cd build"
+
+    tmux select-pane -t 1
+    send "ssh pinky20"
+
+    # pinky20 has some problem with docker
+    tmux select-pane -t 2
+    send "ssh pinky09"
+    send "docker load -i ~/docker_images/hs_collector_image.tar"
+
+    tmux select-pane -t 3
+    send "ssh pinky09"
+    send "docker load -i ~/docker_images/hs_coordinator_image.tar"
+}
+
+setup_all () {
+    tmux select-pane -t 0
+    send "setup_others"
+
+    tmux select-pane -t 1
+    send "kill_servers"
+    send "setup_servers"
+}
+
+run_ot_tail_client () {
+    tmux select-pane -t 1
+    send "otel_collector"
+    sleep 5
+
+    tmux select-pane -t 0
+    send "./client -a /config/sub_alibaba_addresses.json \\
+        -t /config/sub_alibaba_topology.json \\
+        -o -c 20 -r $1 -l 10000 gateway__ 2>&1 | tee temp.log"
+    sleep 250
+    send "tail -n 5 temp.log >> /config/benchmark.log"
+
+    tmux select-pane -t 1
+    send C-c
+    send "python parse.py < temp.log >> ~/hindsight-grpc/config/alibaba/benchmark.log"
+}
+
+run_ot_tail () {
+    tmux select-pane -t 1
+    send "kill_servers"
+    send "deploy_servers ot-jaeger 1024 0.01"
+    sleep 100
+
+    tmux select-pane -t 0
+
+    for i in {50..500..50}
+    do
+        for j in {1..5}
+        do
+            send "run_ot_tail_client $i"
+            echo "run_ot_tail_client $i" >> ~/hindsight-grpc/config/alibaba/benchmark.log
+            sleep 300
+        done
+    done
 }
 
 """
@@ -209,7 +286,7 @@ def mapping_services(service_pair, root):
             assert False and "failed to allocate sufficient resources"
 
     print("{:.2f}% of cores are allocated".format(
-        1 - sum(SERVERS.values()) / cores_all))
+        (1 - sum(SERVERS.values()) / cores_all) * 100))
     return server_plan
 
 
@@ -240,8 +317,8 @@ def write_configs(server_plan):
                 sub_addr.append({"name": service, "deploy_addr": "0.0.0.0", "instances": [
                                 {"hostname": server, "port": str(port), "agent_port": str(agent_port)}]})
                 service_entry[service] = len(service_entry)
-            deploy_servers += "\tserver_run {} {} {} {} {} {} {} {} {} {}\n".format(
-                pointer, service, port, "$1", "$2", "$3", instance_id, otel_port, agent_port, server)
+            deploy_servers += "\tserver_run {} {} {} {} {} {} {} {} {} {} {}\n".format(
+                pointer, service, port, "$1", "$2", "$3", instance_id, otel_port, agent_port, server, "$4")
             jaegers += jaeger.format(otel_port, otel_port)
             receivers.append("jaeger/"+str(otel_port))
             port += 1
