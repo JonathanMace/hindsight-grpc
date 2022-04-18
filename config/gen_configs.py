@@ -215,7 +215,7 @@ run_all () {
     do
         for tracer in hindsight ot-jaeger ot-jaeger-simple
         do
-            for i in {50..500..50}
+            for i in {50..750..50}
             do
                 tmux select-pane -t 1
                 send "kill_servers"
