@@ -594,7 +594,7 @@ void Request::Proceed(bool ok) {
     if (request_.mutable_hindsight()->triggerflag()) {
       // fire the trigger only when 
       for (auto &p : handler_->server_->triggers) {
-        int64_t queue_id = p.first;
+        int queue_id = p.first;
         uint64_t trigger_threshold = p.second;
         if (rand() >= trigger_threshold) continue;
 
@@ -603,7 +603,7 @@ void Request::Proceed(bool ok) {
         OPENTELEMETRY(
           // todo: int seems not recognized by the SetAttribute method
           std::string trigger_name = "TriggerQueue" + std::to_string(queue_id);
-          span->SetAttribute(trigger_name, queue_id);
+          span->SetAttribute(trigger_name, (int64_t)queue_id);
           // int valus is weirdly not recognized by the tail processors
           // span->SetAttribute("Trigger", queue_id);
           span->SetAttribute("Trigger", std::to_string(trigger_count));
