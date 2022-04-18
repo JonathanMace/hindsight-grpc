@@ -11,6 +11,9 @@ SERVERS = {'brain15': 48, 'brain16': 48, 'brain17': 48, 'brain18': 48, 'brain19'
 # pinky09 is for client and pinky10 (139.19.171.33) is for collectors
 
 TMUX = """
+
+export BENCH_LOG_PATH=$HOME/hindsight-grpc/config/alibaba/benchmark.log
+
 send() {
     tmux send "$1" ENTER;
 }
@@ -52,14 +55,20 @@ server_run () {
                 -t /config/sub_alibaba_topology.json -h pinky10 \\
                 -x $4 -c $5 --trigger=6:$trigger -i $7 -p $8 $2 \\""
         else
+            # set a bandwidth limitation
+            # send "docker run -it -v ${HOME}/hindsight-grpc/config/alibaba:/config/ \\
+            #     -d --name $2 -p $3:$3 --rm --cap-add=NET_ADMIN tracer bash -c \\
+            #     \\"tc qdisc add dev eth0 root handle 1: cbq avpkt 1000 bandwidth 1000mbit; \\
+            #     tc class add dev eth0 parent 1: classid 1:1 cbq rate 80mbit allot 1500 prio 5 bounded isolated; \\
+            #     tc filter add dev eth0 parent 1: protocol ip prio 16 u32 match ip dst 139.19.171.33 flowid 1:1; \\
+            #     cd build; ./server -a /config/sub_alibaba_addresses.json \\
+            #     -t /config/sub_alibaba_topology.json -h pinky10 \\
+            #     -x $4 -c $5 --trigger=6:$trigger -i $7 -p $8 $2 \\""
             send "docker run -it -v ${HOME}/hindsight-grpc/config/alibaba:/config/ \\
-                -d --name $2 -p $3:$3 --rm --cap-add=NET_ADMIN tracer bash -c \\
-                \\"tc qdisc add dev eth0 root handle 1: cbq avpkt 1000 bandwidth 1000mbit; \\
-                tc class add dev eth0 parent 1: classid 1:1 cbq rate 80mbit allot 1500 prio 5 bounded isolated; \\
-                tc filter add dev eth0 parent 1: protocol ip prio 16 u32 match ip dst 139.19.171.33 flowid 1:1; \\
-                cd build; ./server -a /config/sub_alibaba_addresses.json \\
+                -d --name $2 -p $3:$3 --rm tracer bash -c \\
+                \\"cd build; ./server -a /config/sub_alibaba_addresses.json \\
                 -t /config/sub_alibaba_topology.json -h pinky10 \\
-                -x $4 -c $5 --trigger=6:$trigger -i $7 -p $8 $2 \\""
+                -x $4 -c $5 --trigger=6:$trigger -i $7 -p $8 -s $2 \\""
         fi
     fi
 }
@@ -91,7 +100,8 @@ hs_collector () {
 }
 
 hs_coordinator () {
-    docker run -it --name hs_coordinator -p 5252:5252 --rm hs_coordinator
+    cd ~/hindsight-grpc/build/
+    docker run -it --name hs_coordinator -p 5252:5252 -v ${PWD}/breadcrumbs:/root/hindsight/breadcrumbs --rm hs_coordinator
 }
 
 docker_build() {
@@ -137,50 +147,103 @@ setup_others () {
 
     tmux select-pane -t 3
     send "ssh pinky10"
-    send "docker load -i ~/docker_images/coordinator_image.tar"
+    send "docker load -i ~/docker_images/hs_coordinator_image.tar"
 }
 
 setup_all () {
     tmux select-pane -t 0
+    send "ssh pinky09"
     send "setup_others"
 
     tmux select-pane -t 1
+    send "ssh pinky10"
     send "kill_servers"
     send "setup_servers"
 }
 
-run_ot_tail_client () {
-    tmux select-pane -t 1
-    send "otel_collector"
-    sleep 5
+log_net () {
+    tmux select-pane -t $1
+    send "echo memory_stamp >> $BENCH_LOG_PATH"
+    send "cat /proc/net/dev | grep bond0 | cut -d' ' -f3 >> $BENCH_LOG_PATH"
+}
 
+run_collectors () {
+    if [ $1 = "hindsight" ]
+    then
+        tmux select-pane -t 2
+        send "hs_collector"
+        tmux select-pane -t 3
+        send "hs_coordinator"
+        log_net 1
+    else
+        tmux select-pane -t 1
+        send "otel_collector"
+        log_net 2
+    fi
+}
+
+run_bench () {
     tmux select-pane -t 0
     send "./client -a /config/sub_alibaba_addresses.json \\
         -t /config/sub_alibaba_topology.json \\
-        -o -c 20 -r $1 -l 10000 gateway__ 2>&1 | tee temp.log"
-    sleep 250
-    send "tail -n 5 temp.log >> /config/benchmark.log"
+        -o -c 20 -r $2 -l 10000 gateway__ 2>&1 | tee temp.log"
+    sleep $4
+    send "tail -n 4 temp.log >> /config/benchmark.log"
 
-    tmux select-pane -t 1
-    send C-c
-    send "python parse.py < temp.log >> ~/hindsight-grpc/config/alibaba/benchmark.log"
+    if [ $1 = "hindsight" ]
+    then
+        log_net 1
+        tmux select-pane -t 2
+        send C-c
+        sleep 5
+        send "./process hindsight_traces | head -n 5 >> $BENCH_LOG_PATH"
+        tmux select-pane -t 3
+        send C-c
+        sleep 5
+        send "cp ./breadcrumbs breadcrumbs_$1_$2_$3"
+    else
+        log_net 2
+        tmux select-pane -t 1
+        send C-c
+        sleep 5
+        send "python parse.py < temp.log >> $BENCH_LOG_PATH"
+    fi
 }
 
-run_ot_tail () {
-    tmux select-pane -t 1
-    send "kill_servers"
-    send "deploy_servers ot-jaeger 1024 0.01"
-    sleep 100
-
-    tmux select-pane -t 0
-
+run_all () {
     for j in {1..5}
     do
-        for i in {50..500..50}
+        for tracer in hindsight ot-jaeger ot-jaeger-simple
         do
-            send "run_ot_tail_client $i"
-            echo "run_ot_tail_client $i" >> ~/hindsight-grpc/config/alibaba/benchmark.log
-            sleep 300
+            for i in {50..500..50}
+            do
+                tmux select-pane -t 1
+                send "kill_servers"
+                sleep 50
+
+                let "throughput = $i * 20 "
+                echo "bench $tracer with setting $throughput" >> $BENCH_LOG_PATH
+
+                tmux select-pane -t 0
+                send "run_collectors $tracer"
+                sleep 5
+
+                tmux select-pane -t 1
+                let "wait = 10000 / $i + 50"
+                if [ $tracer = "ot-jaeger-simple" ]
+                then
+                    let "wait = wait + 50"
+                    send "deploy_servers ot-jaeger 1024 0.01 s"
+                else
+                    send "deploy_servers $tracer 1024 0.01"
+                fi
+                sleep 50
+
+                tmux select-pane -t 0
+                send "run_bench $tracer $i $j $wait"
+                let "wait = wait + 50"
+                sleep $wait
+            done
         done
     done
 }

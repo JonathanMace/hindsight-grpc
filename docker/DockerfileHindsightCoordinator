@@ -11,4 +11,6 @@ RUN cd agent &&\
     mv main /hindsight_coordinator
 
 # Todo: more configuration
-ENTRYPOINT ["/hindsight_coordinator"]
+ENTRYPOINT ["/hindsight_coordinator", "-out", "breadcrumbs"]
+# to access the generated traces: 
+#   -v ${PWD}/breadcrumbs:/root/hindsight/breadcrumbs
