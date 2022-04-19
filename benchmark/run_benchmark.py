@@ -111,6 +111,18 @@ class Benchmark:
             os.makedirs(args.out)
         if args.tmp != "" and not os.path.isdir(args.tmp):
             os.makedirs(args.tmp)
+    
+    def get_cpu_usage(self, args):
+        pids = ",".join([str(p.pid) for p in self.processes])
+        cmd_args = ["ps"]
+        cmd_args += ["-p", pids]
+        cmd_args += ["-o", "%cpu,%mem,cmd"]
+        print(" ".join(cmd_args))
+        output = "%s/cpu.out" % args.out
+        with open(output, "w") as f:
+            child = subprocess.Popen(cmd_args, stdout=f, stderr=f)
+            child.wait()
+
 
     def stop(self, args):
         for p in self.processes:
@@ -307,10 +319,12 @@ def run(args):
     time.sleep(5)
     benchmark.run_agents(args)
     benchmark.run_client(args)
+    
 
     exit_flag.wait(args.duration)
 
     print("Stopping benchmark...")
+    benchmark.get_cpu_usage(args)
     benchmark.stop(args)
 
 if __name__ == '__main__':
