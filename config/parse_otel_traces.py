@@ -21,7 +21,13 @@ overall_time = timestamps[-1] - timestamps[0] + TIME_INTERVAL
 
 with open("gateway.json", 'r') as f:
     traces = f.read()
-traces = json.loads('[' + traces.replace('\n{', ',{') + ']')
+
+new_traces = []
+# filter out useless traces
+for t in traces.split('\n'):
+    if "Trigger" in t:
+        new_traces.append(t)
+traces = json.loads('[' + ','.join(new_traces) + ']')
 
 calling_child = {"HindsightGRPC/ChildCall": ["Making child RPC call"],
                  "HindsightGRPC/Exec/Process": ["Awaiting Child Responses", "Not making child calls"],
