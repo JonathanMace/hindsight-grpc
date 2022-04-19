@@ -115,6 +115,7 @@ class Benchmark:
     def get_cpu_usage(self, args):
         pids = ",".join([str(p.pid) for p in self.processes])
         cmd_args = ["ps"]
+        cmd_args += ["--ppid", pids]
         cmd_args += ["-p", pids]
         cmd_args += ["-o", "%cpu,%mem,cmd"]
         print(" ".join(cmd_args))
