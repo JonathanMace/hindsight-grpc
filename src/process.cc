@@ -592,14 +592,23 @@ void process(struct arguments args) {
     }
   }
 
+  int64_t min_interval = INT64_MAX;
+  for (auto &o : outcomes) {
+    int64_t interval = o.first.first;
+    if (interval >= 0 && interval < min_interval) {
+      min_interval = interval;
+    }    
+  }
+
   std::cout << std::setw(4) << "I" << std::setw(8) << "Trigger" << std::setw(7) << "Status" << std::setw(8) << "Count" << std::setw(7) << "Pct" << " Description" << std::endl;
   for (auto &o : outcomes) {
     int64_t interval = o.first.first;
     int64_t trigger = o.first.second;
 
-    std::string interval_name = std::to_string(interval);
+    std::string interval_name;
     if (interval == -10) interval_name = "All";
-    if (interval == -9) interval_name = "x";
+    else if (interval == -9) interval_name = "x";
+    else interval_name = std::to_string(interval - min_interval);
 
     std::string trigger_name = std::to_string(trigger);
     if (trigger == -10) trigger_name = "All";
@@ -616,8 +625,8 @@ void process(struct arguments args) {
       int count = p.second;
       float pct = (100 * p.second) / (float) total;
 
-      std::cout << std::setw(4) << (first ? interval_name : "");
-      std::cout << std::setw(8) << (first ? trigger_name : "");
+      std::cout << std::setw(4) << interval_name;
+      std::cout << std::setw(8) << trigger_name;
       std::cout << std::setw(7) << (int) status;
       std::cout << std::setw(8) << count;
       std::cout << std::setw(7) << std::fixed << std::setprecision(2) << pct;
