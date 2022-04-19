@@ -1,5 +1,5 @@
 # FROM ubuntu:20.04
-FROM golang:1.17.8-buster AS build
+FROM golang:1.18.1-buster AS build
 
 RUN git clone -b release/v0.46.x https://github.com/open-telemetry/opentelemetry-collector-contrib /root/otel_collector
 WORKDIR /root/otel_collector

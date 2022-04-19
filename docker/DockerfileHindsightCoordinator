@@ -1,4 +1,4 @@
-FROM golang:1.17.8-buster AS build
+FROM golang:1.18.1-buster AS build
 
 RUN mkdir -p -m 0700 /root/.ssh && ssh-keyscan gitlab.mpi-sws.org >> ~/.ssh/known_hosts
 RUN --mount=type=ssh git clone git-rts@gitlab.mpi-sws.org:cld/tracing/hindsight.git /root/hindsight
