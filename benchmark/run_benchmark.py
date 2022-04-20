@@ -267,13 +267,31 @@ class Benchmark:
 
             p = subprocess.Popen(cmd, stdout=f, stderr=f, cwd=args.tmp, preexec_fn=os.setsid)
             self.processes.append(p)
+    
+    def process_traces(self, args):
+        if args.tmp == "":
+            return
+
+        cmd_args = ["./process"]
+        cmd_args += ["%s/collector.out" % args.tmp]
+
+        cmd = [str(v) for v in cmd_args]
+        print(" ".join(cmd))
+        
+        output = "%s/process.out" % args.out
+        f = open(output, "w")
+        self.files.append(f)
+
+        p = subprocess.Popen(cmd, stdout=f, stderr=f, cwd="../build")
+        p.wait()
         
 
 
 benchmarks = dict([
     ("one", Benchmark("one", "single_server", ["service1"])),
     ("two", Benchmark("two", "two", ["service1"])),
-    ("four", Benchmark("four", "four", ["service1"]))
+    ("four", Benchmark("four", "four", ["service1"])),
+    ("ten", Benchmark("ten", "ten", ["service1"]))
 ])
 
 
@@ -327,6 +345,7 @@ def run(args):
     print("Stopping benchmark...")
     benchmark.get_cpu_usage(args)
     benchmark.stop(args)
+    benchmark.process_traces(args)
 
 if __name__ == '__main__':
     args = parser.parse_args()

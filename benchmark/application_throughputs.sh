@@ -1,2 +1,2 @@
-OUTDIR=/local/hindsightexperiments
-python3 application_overheads.py --nocompute $OUTDIR/application_throughputs --repeat 1 --openloop= 
+OUTDIR=/local/hindsightexperiments/application_throughputs2
+python3 application_overheads.py $OUTDIR --repeat 1 --openloop= 
