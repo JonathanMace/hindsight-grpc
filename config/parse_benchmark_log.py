@@ -3,7 +3,7 @@ import sys
 import re
 
 data_dict = {m: {t: {i: [] for i in range(1000, 15001, 1000)}
-                 for t in ["hindsight", "ot-jaeger", "ot-jaeger-simple", "ot-jaeger-head-1", "ot-jaeger-head-10"]}
+                 for t in ["hindsight", "ot-jaeger", "ot-jaeger-simple", "ot-jaeger-head-1", "ot-jaeger-head-10", "none"]}
              for m in ["complete_throughput", "complete_rate", "extra_bandwidth", "avg_latency", "achieved_throughput"]}
 
 lines = sys.stdin.readlines()
@@ -25,31 +25,45 @@ while index < len(lines):
         index += 1
         continue
 
-    try:
-        assert "net_stat" in lines[index+1]
-        net_start = int(lines[index+2])
-        assert "Duration:" in lines[index+3]
-        assert "Total requests:" in lines[index+4]
-        throughput = float(
-            re.match("overall throughput: (.*) requests/s", lines[index+5]).group(1))
-        latency = re.match(
-            "Average / Max / Min latency of a request is: (.*)/(.*)/(.*) ms", lines[index+6])
-        avg_, min_, max_ = latency.groups()
-        assert "net_stat" in lines[index+7]
-        net_traffic = int(lines[index+8]) - net_start
-        est_time = 200000 / throughput
-        # MBytes/s
-        bandwidth = net_traffic / est_time / 1024 / 1024
-    except:
-        index += 1
-        continue
+    if tracer == "none":
+        try:
+            assert "Duration:" in lines[index+1]
+            assert "Total requests:" in lines[index+2]
+            throughput = float(
+                re.match("overall throughput: (.*) requests/s", lines[index+3]).group(1))
+            latency = re.match(
+                "Average / Max / Min latency of a request is: (.*)/(.*)/(.*) ms", lines[index+4])
+            avg_, min_, max_ = latency.groups()
+            bandwidth = 0
+            index += 5
+        except:
+            index += 1
+            continue
+    else:
+        try:
+            assert "net_stat" in lines[index+1]
+            net_start = int(lines[index+2])
+            assert "Duration:" in lines[index+3]
+            assert "Total requests:" in lines[index+4]
+            throughput = float(
+                re.match("overall throughput: (.*) requests/s", lines[index+5]).group(1))
+            latency = re.match(
+                "Average / Max / Min latency of a request is: (.*)/(.*)/(.*) ms", lines[index+6])
+            avg_, min_, max_ = latency.groups()
+            assert "net_stat" in lines[index+7]
+            net_traffic = int(lines[index+8]) - net_start
+            est_time = 200000 / throughput
+            # MBytes/s
+            bandwidth = net_traffic / est_time / 1024 / 1024
+            index += 9
+        except:
+            index += 1
+            continue
 
     data_dict["extra_bandwidth"][tracer][bound_throughput].append(bandwidth)
     data_dict["avg_latency"][tracer][bound_throughput].append(float(avg_))
     data_dict["achieved_throughput"][tracer][bound_throughput].append(
         throughput)
-
-    index += 9
 
     if "hindsight" == tracer:
         try:

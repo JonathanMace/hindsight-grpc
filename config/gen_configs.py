@@ -10,6 +10,9 @@ SERVERS = {'brain15': 48, 'brain16': 48, 'brain17': 48, 'brain18': 48, 'brain19'
            'pinky11': 16, 'pinky12': 16}
 # pinky09 is for client and pinky10 (139.19.171.33) is for collectors
 
+# write the buffer size setting to the config file
+# \" echo -en \\\"cap 25000\\nbuf_length 4096\\naddr 127.0.0.1\\nport 5050\\nlc_addr 127.0.0.1\\nlc_port 5252\\nr_addr 127.0.0.1\\nr_port 5253\\npayload 1000\\nretroactive_sampling_percentage 1.0\\nhead_sampling_probability 0.0\\\" > /etc/hindsight_conf/default.conf;\
+
 TMUX = """
 
 export BENCH_LOG_PATH=$HOME/hindsight-grpc/config/alibaba/benchmark.log
@@ -28,6 +31,7 @@ server_hindsight () {
     extra_l=0
     extra_s=0
     rate=0
+    delay=0
 
     if [ $4 = "hs_faulty" ]
     then
@@ -37,12 +41,18 @@ server_hindsight () {
             extra_s=0.001
         fi
         n=-n
-        rate=10
+        rate=1
         tracer=hindsight
     else
         extra=0
         tracer=$4
         n=
+    fi
+
+    if [ $4 = "hs_event" ]
+    then
+        delay=0
+        tracer=hindsight
     fi
 
     send "docker run -it -v ${HOME}/hindsight-grpc/config/alibaba:/config/ \\
@@ -52,7 +62,7 @@ server_hindsight () {
             -x $tracer -c $5 --trigger=6:$6 --trigger=7:$extra_l --trigger=8:$extra_s -i $7 $n $1 \\
             & sleep 5; cd /root/hindsight/agent/; \\
         go run cmd/agent2/main.go -lc pinky10:5252 -r pinky10:5253 \\
-            -serv $1 -port $3 -host $8 -rate $rate\\""
+            -serv $1 -port $3 -host $8 -rate $rate -delay $delay\\""
 }
 
 server_run () {
@@ -63,7 +73,7 @@ server_run () {
     else
         trigger=0
     fi
-    if [ $4 = "hindsight" ] || [ $4 = "ot-hindsight" ] || [ $4 = "hs_faulty" ]
+    if [ $4 = "hindsight" ] || [ $4 = "ot-hindsight" ] || [ $4 = "hs_faulty" ] || [ $4 = "hs_event" ]
     then
         server_hindsight $2 $3 $9 $4 $5 $trigger $7 $10
     else
@@ -215,7 +225,7 @@ run_bench () {
         sample=0.1
     elif [ $1 = "hs_faulty" ]
     then
-        limit=30000
+        limit=10000
     fi
     send "./client -a /config/sub_alibaba_addresses.json \\
         -t /config/sub_alibaba_topology.json \\
@@ -223,10 +233,13 @@ run_bench () {
 
     sleep $4
     # make sure that the client was turned down
-    send C-c
+    # send C-c
     send "tail -n 4 temp.log >> /config/benchmark.log"
 
-    if [ $1 = "hindsight" ] || [ $1 = "hs_faulty" ]
+    if [ $1 = "none" ]
+    then
+        :
+    elif [ $1 = "hindsight" ] || [ $1 = "hs_faulty" ]
     then
         log_net 1
         tmux select-pane -t 2
@@ -234,7 +247,7 @@ run_bench () {
         sleep 10
         if [ $1 = "hs_faulty" ]
         then
-            extract=12
+            extract=20
         else
             extract=5
         fi
@@ -257,18 +270,21 @@ run_all () {
     do
         for i in {50..700..50}
         do
-            for tracer in ot-jaeger-head-1 ot-jaeger-head-10 hindsight ot-jaeger ot-jaeger-simple
+            for tracer in none ot-jaeger-head-1 ot-jaeger-head-10 hindsight ot-jaeger ot-jaeger-simple
             do
                 tmux select-pane -t 1
                 send "kill_servers"
-                sleep 50
+                sleep 20
 
                 let "throughput = $i * 20 "
                 echo "bench $tracer with setting $throughput" >> $BENCH_LOG_PATH
 
-                tmux select-pane -t 0
-                send "run_collectors $tracer"
-                sleep 5
+                if [ $tracer != "none" ]
+                then
+                    tmux select-pane -t 0
+                    send "run_collectors $tracer"
+                    sleep 5
+                fi
 
                 tmux select-pane -t 1
                 let "wait = 10000 / $i + 50"
@@ -276,18 +292,26 @@ run_all () {
                 then
                     let "wait = wait + 50"
                     send "deploy_servers ot-jaeger 1024 0.01 simple"
-                elif [ $tracer = "ot-jaeger-head-1" ] || [ $tracer = "ot-jaeger-head-10" ]
+                elif [ $tracer = "ot-jaeger-head-1" ] || [ $tracer = "ot-jaeger-head-10" ] || [ $tracer = "ot-jaeger" ]
                 then
                     send "deploy_servers ot-jaeger 1024 0.01"
                 else
                     send "deploy_servers $tracer 1024 0.01"
                     sleep 50
                 fi
-                sleep 30
+
+                if [ $tracer != "none" ]
+                then
+                    sleep 30
+                fi
 
                 tmux select-pane -t 0
                 send "run_bench $tracer $i $j $wait"
-                let "wait = wait + 50"
+
+                if [ $tracer != "none" ]
+                then
+                    let "wait = wait + 20"
+                fi
                 sleep $wait
             done
         done
@@ -296,11 +320,11 @@ run_all () {
 
 
 run_faulty () {
-    for i in {500..1500..50}
+    for i in {50..1400..50}
     do
         tmux select-pane -t 1
         send "kill_servers"
-        sleep 50
+        sleep 20
 
         let "throughput = $i * 20"
         echo "bench hs_faulty with setting $throughput" >> $BENCH_LOG_PATH
@@ -311,12 +335,12 @@ run_faulty () {
 
         tmux select-pane -t 1
         send "deploy_servers hs_faulty 1024 0.01"
-        sleep 80
+        sleep 70
 
         tmux select-pane -t 0
-        let "wait = 30000 / $i + 10"
+        let "wait = 10000 / $i + 15"
         send "run_bench hs_faulty $i 0 $wait"
-        let "wait = wait + 50"
+        let "wait = wait + 20"
         sleep $wait
     done
 }
