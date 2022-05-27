@@ -601,7 +601,6 @@ void Request::Proceed(bool ok) {
         auto trigger_count = TRIGGER++;
 
         OPENTELEMETRY(
-          // todo: int seems not recognized by the SetAttribute method
           std::string trigger_name = "TriggerQueue" + std::to_string(queue_id);
           span->SetAttribute(trigger_name, (int64_t)queue_id);
           // int valus is weirdly not recognized by the tail processors
