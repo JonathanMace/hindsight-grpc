@@ -1,7 +1,7 @@
 # FROM ubuntu:20.04
 FROM golang:1.18.1-buster AS build
 
-RUN git clone -b release/v0.46.x https://github.com/open-telemetry/opentelemetry-collector-contrib /root/otel_collector
+RUN git clone -b release/v0.48.x https://github.com/open-telemetry/opentelemetry-collector-contrib /root/otel_collector
 WORKDIR /root/otel_collector
 RUN go get -d ./...
 RUN make otelcontribcol-linux_amd64 -j &&\

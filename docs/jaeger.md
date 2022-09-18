@@ -14,7 +14,7 @@ To deploy a `collector`:
 # note: please do not install go-lang using apt install, which is outdated
 
 # build 
-git clone -b v0.48.0 https://github.com/open-telemetry/opentelemetry-collector-contrib
+git clone -b release/v0.48.x https://github.com/open-telemetry/opentelemetry-collector-contrib
 cd opentelemetry-collector-contrib
 # you may encounter errors with outdated go
 # tested with go1.17
