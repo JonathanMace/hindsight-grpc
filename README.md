@@ -1,6 +1,8 @@
-# hindsight-grpc
+# MicroBricks
 
-`hindsight-grpc` is a simple RPC server that can be deployed multiple times in a pre-defined topology.  The purpose of `hindsight-grpc` is to serve as a benchmarking application for different distributed tracing frameworks, such as opentracing and, of course, `hindsight`.  Both `hindsight` and `hindsight-grpc` are ongoing research projects, so documentation is incomplete.
+`microbricks` is a simple RPC server that can be deployed multiple times in a pre-defined topology.  We provide several out-of-the-box topologies including one derived from an Alibaba trace dataset.  The purpose of `microbricks` is to serve as a benchmarking application for different distributed tracing frameworks, such as opentracing and, of course, `hindsight`.  Both `hindsight` and `microbricks` are ongoing research projects, so documentation is incomplete.
+
+During development, `microbricks` was also called `hindsight-grpc`, and any mention of `hindsight-grpc` in the repository is synonymous with `microbricks`.
 
 ## Pre-requisites
 
