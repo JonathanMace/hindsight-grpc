@@ -210,11 +210,11 @@ void ServerImpl::PrintThread() {
     cur_finishing = finishing;
     cur_completed = completed;
 
-    printf("-- Admitting  %d (%d)\n", cur_awaiting - cur_processing, cur_awaiting - last_awaiting);
-    printf("   Processing %d (%d)\n", cur_processing - cur_awaitingchildren, cur_processing - last_processing);
-    printf("   Children   %d (%d)\n", cur_awaitingchildren - cur_finishing, cur_awaitingchildren - last_awaitingchildren);
-    printf("   Finishing  %d (%d)\n", cur_finishing - cur_completed, cur_finishing - last_finishing);
-    printf("   Completed  %d\n", cur_completed - last_completed);
+    printf("-- Admitting  %lu (%lu)\n", cur_awaiting - cur_processing, cur_awaiting - last_awaiting);
+    printf("   Processing %lu (%lu)\n", cur_processing - cur_awaitingchildren, cur_processing - last_processing);
+    printf("   Children   %lu (%lu)\n", cur_awaitingchildren - cur_finishing, cur_awaitingchildren - last_awaitingchildren);
+    printf("   Finishing  %lu (%lu)\n", cur_finishing - cur_completed, cur_finishing - last_finishing);
+    printf("   Completed  %lu\n", cur_completed - last_completed);
 
 
     last_awaiting = cur_awaiting;
